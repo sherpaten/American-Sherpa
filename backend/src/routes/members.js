@@ -313,11 +313,11 @@ router.get(
 );
 
 // ========================================
-// VERIFY MEMBER BY MEMBERSHIP ID
+// VERIFY MEMBER BY EMAIL ADDRESS
 // ========================================
 
 router.get(
-  '/verify/:membershipId',
+  '/verify/:email',
   authenticateToken,
   requireRole('admin', 'staff'),
   async (req, res) => {
@@ -326,13 +326,13 @@ router.get(
       const members = database.collection('members');
       await syncMembershipStatuses(members);
       const member = await members.findOne({
-        membershipId: req.params.membershipId.trim().toUpperCase(),
+        email: req.params.email.trim().toLowerCase(),
       });
 
       if (!member) {
         return res.status(404).json({
           success: false,
-          message: 'Membership not found.',
+          message: 'No membership found for this email address.',
         });
       }
 
@@ -352,7 +352,7 @@ router.get(
       return res.json({
         success: true,
         member: {
-          membershipId: member.membershipId,
+          email: member.email,
           fullName: member.fullName,
           plan: { name: member.plan?.name || 'Membership' },
           status: isActive ? 'active' : member.status,
