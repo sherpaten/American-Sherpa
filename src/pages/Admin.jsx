@@ -225,18 +225,18 @@ function StaffDialog({ token, onClose }) {
 }
 
 function StaffVerification({ token, user, onLogout }) {
-  const [membershipId, setMembershipId] = useState('');
+  const [email, setEmail] = useState('');
   const [member, setMember] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   async function verify(event) {
     event.preventDefault();
-    const id = membershipId.trim();
-    if (!id) return;
+    const identifier = email.trim().toLowerCase();
+    if (!identifier) return;
     setBusy(true); setError(''); setMember(null);
     try {
-      const data = await apiRequest(`/api/members/verify/${encodeURIComponent(id)}`, { token });
+      const data = await apiRequest(`/api/members/verify/${encodeURIComponent(identifier)}`, { token });
       setMember(data.member);
     } catch (err) { setError(err.message); }
     finally { setBusy(false); }
@@ -251,17 +251,17 @@ function StaffVerification({ token, user, onLogout }) {
       <main className="admin-main">
         <header className="admin-topbar"><div><span className="admin-breadcrumb">Workspace /</span><strong>Membership verification</strong></div><span className="admin-role-tag"><Icon name="shield" size={14} /> Staff</span></header>
         <div className="admin-content">
-          <div className="admin-page-heading"><div><p className="admin-eyebrow">STAFF TOOL</p><h1>Verify membership</h1><p className="admin-muted">Enter the membership number shown by the customer to check whether their membership is currently valid.</p></div></div>
+          <div className="admin-page-heading"><div><p className="admin-eyebrow">STAFF TOOL</p><h1>Verify membership</h1><p className="admin-muted">Enter the email address provided by the customer to check whether their membership is currently valid.</p></div></div>
           <section className="admin-table-card admin-verify-card">
             <div className="admin-table-heading"><div><h2>Membership check</h2><p className="admin-muted">Staff can verify status only. Member contact details and payment records are not available.</p></div></div>
             <form className="admin-verify-form" onSubmit={verify}>
-              <label htmlFor="staff-membership-id">Membership Number</label>
-              <div className="admin-verify-input-row"><input id="staff-membership-id" value={membershipId} onChange={(event) => setMembershipId(event.target.value)} placeholder="Enter membership number" autoComplete="off" required /><button className="admin-primary-button" disabled={busy}>{busy ? 'Checking…' : 'Verify membership'}</button></div>
+              <label htmlFor="staff-member-email">Email Address</label>
+              <div className="admin-verify-input-row"><input id="staff-member-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="Enter customer email address" autoComplete="email" required /><button className="admin-primary-button" disabled={busy}>{busy ? 'Checking…' : 'Verify membership'}</button></div>
             </form>
             {error && <p className="admin-alert admin-verify-result">{error}</p>}
             {member && <div className={member.isActive ? 'admin-verify-result admin-verify-active' : 'admin-verify-result admin-verify-inactive'}>
               <div className="admin-verify-result-head"><strong>{member.isActive ? 'Membership is active' : 'Membership is not active'}</strong><StatusPill value={member.status} /></div>
-              <div className="admin-verify-details"><div><span>Member</span><strong>{member.fullName}</strong></div><div><span>Membership Number</span><strong>{member.membershipId}</strong></div><div><span>Plan</span><strong>{member.plan?.name || '—'}</strong></div><div><span>Valid through</span><strong>{formatDate(member.currentPeriodEnd)}</strong></div>
+              <div className="admin-verify-details"><div><span>Member</span><strong>{member.fullName}</strong></div><div><span>Email Address</span><strong>{member.email}</strong></div><div><span>Plan</span><strong>{member.plan?.name || '—'}</strong></div><div><span>Valid through</span><strong>{formatDate(member.currentPeriodEnd)}</strong></div>
               {member.cancellationEffectiveAt && <div><span>Cancellation effective</span><strong>{formatDate(member.cancellationEffectiveAt)}</strong></div>}</div>
               <p>{member.isActive ? 'This membership is currently valid. The customer may use the membership benefits.' : 'Do not apply membership benefits until an administrator confirms the account status.'}</p>
             </div>}
