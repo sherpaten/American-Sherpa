@@ -839,6 +839,50 @@ router.post(
 );
 
 // ========================================
+// REVERSE SCHEDULED CANCELLATION - ADMIN ONLY
+// ========================================
+
+router.post('/:memberId/cancel/reverse', authenticateToken, requireRole('admin'), async (req, res) => {
+  try {
+    if (!isValidObjectId(req.params.memberId)) {
+      return res.status(400).json({ success: false, message: 'Invalid member ID.' });
+    }
+    const members = getDatabase().collection('members');
+    const memberId = new ObjectId(req.params.memberId);
+    const member = await members.findOne({ _id: memberId });
+    if (!member) return res.status(404).json({ success: false, message: 'Member not found.' });
+
+    const now = new Date();
+    const periodEnd = member.subscription?.currentPeriodEnd ? new Date(member.subscription.currentPeriodEnd) : null;
+    if (member.subscription?.status !== 'cancellation_scheduled' ||
+        !member.subscription?.cancellationEffectiveAt ||
+        new Date(member.subscription.cancellationEffectiveAt) <= now ||
+        !periodEnd || periodEnd <= now) {
+      return res.status(409).json({ success: false, message: 'This scheduled cancellation can no longer be reversed.' });
+    }
+
+    const result = await members.updateOne(
+      { _id: memberId, 'subscription.status': 'cancellation_scheduled' },
+      { $set: {
+        status: 'active',
+        'subscription.status': 'active',
+        'subscription.cancellationRequestedAt': null,
+        'subscription.cancellationEffectiveAt': null,
+        'subscription.cancellationRequestedBy': null,
+        updatedAt: now,
+      } }
+    );
+    if (result.modifiedCount !== 1) {
+      return res.status(409).json({ success: false, message: 'Membership changed before the cancellation could be reversed. Refresh and try again.' });
+    }
+    return res.json({ success: true, message: 'Scheduled cancellation reversed. Membership remains active through its paid period.' });
+  } catch (error) {
+    console.error('Cancellation reversal error:', error);
+    return res.status(500).json({ success: false, message: 'Unable to reverse scheduled cancellation.' });
+  }
+});
+
+// ========================================
 // RECORD CANCELLATION REQUEST - ADMIN ONLY
 // ========================================
 
