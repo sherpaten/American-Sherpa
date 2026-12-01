@@ -401,9 +401,26 @@ router.get(
         });
       }
 
+      const payments = member.payments || [];
+      const actorIds = [...new Set(payments.flatMap((payment) =>
+        [payment.recordedBy, payment.confirmedBy, payment.appliedBy]
+          .filter((id) => typeof id === 'string' && ObjectId.isValid(id))
+      ))].map((id) => new ObjectId(id));
+      const actors = actorIds.length
+        ? await database.collection('users').find({ _id: { $in: actorIds } }).project({ name: 1 }).toArray()
+        : [];
+      const actorNames = new Map(actors.map((actor) => [actor._id.toString(), actor.name]));
+      const safeMember = publicMember(member);
+      safeMember.payments = (safeMember.payments || []).map((payment) => ({
+        ...payment,
+        recordedByName: actorNames.get(payment.recordedBy) || 'Account',
+        confirmedByName: payment.confirmedBy ? (actorNames.get(payment.confirmedBy) || 'Account') : null,
+        appliedByName: payment.appliedBy ? (actorNames.get(payment.appliedBy) || 'Account') : null,
+      }));
+
       return res.json({
         success: true,
-        member: publicMember(member),
+        member: safeMember,
       });
     } catch (error) {
       console.error('Member details error:', error);
