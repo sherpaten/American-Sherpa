@@ -222,13 +222,32 @@ router.post('/register', async (req, res) => {
 });
 
 // ========================================
-// MEMBER LIST - ADMIN AND STAFF
+// ADMIN MEMBERSHIP SUMMARY
+// ========================================
+
+router.get('/summary', authenticateToken, requireRole('admin'), async (req, res) => {
+  try {
+    const members = getDatabase().collection('members');
+    await syncMembershipStatuses(members);
+    const statuses = ['active', 'pending', 'expired', 'cancelled', 'cancellation_scheduled', 'suspended'];
+    const counts = await members.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]).toArray();
+    const summary = Object.fromEntries(statuses.map((status) => [status, 0]));
+    for (const item of counts) if (Object.prototype.hasOwnProperty.call(summary, item._id)) summary[item._id] = item.count;
+    return res.json({ success: true, summary: { total: counts.reduce((sum, item) => sum + item.count, 0), ...summary } });
+  } catch (error) {
+    console.error('Membership summary error:', error);
+    return res.status(500).json({ success: false, message: 'Unable to retrieve membership summary.' });
+  }
+});
+
+// ========================================
+// MEMBER LIST - ADMIN ONLY
 // ========================================
 
 router.get(
   '/',
   authenticateToken,
-  requireRole('admin', 'staff'),
+  requireRole('admin'),
   async (req, res) => {
     try {
       const database = getDatabase();
@@ -335,7 +354,7 @@ router.get(
         member: {
           membershipId: member.membershipId,
           fullName: member.fullName,
-          plan: member.plan,
+          plan: { name: member.plan?.name || 'Membership' },
           status: isActive ? 'active' : member.status,
           isActive: Boolean(isActive),
           currentPeriodEnd: member.subscription?.currentPeriodEnd || null,
@@ -360,7 +379,7 @@ router.get(
 router.get(
   '/:memberId',
   authenticateToken,
-  requireRole('admin', 'staff'),
+  requireRole('admin'),
   async (req, res) => {
     try {
       if (!isValidObjectId(req.params.memberId)) {
@@ -439,7 +458,7 @@ router.post(
 router.post(
   '/:memberId/payments',
   authenticateToken,
-  requireRole('admin', 'staff'),
+  requireRole('admin'),
   async (req, res) => {
     try {
       if (!isValidObjectId(req.params.memberId)) {
@@ -455,13 +474,6 @@ router.post(
         return res.status(400).json({
           success: false,
           message: 'Payment method must be cash or online.',
-        });
-      }
-
-      if (req.user.role === 'staff' && method !== 'cash') {
-        return res.status(403).json({
-          success: false,
-          message: 'Staff can only record cash payments.',
         });
       }
 
