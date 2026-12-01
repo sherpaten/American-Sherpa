@@ -29,7 +29,7 @@ function money(amount, currency = 'USD') {
 export default function MembershipPortal() {
   const [token, setToken] = useState(() => sessionStorage.getItem(TOKEN_KEY) || '');
   const [member, setMember] = useState(null);
-  const [membershipId, setMembershipId] = useState('');
+  const [loginIdentifier, setLoginIdentifier] = useState('');
   const [accessCode, setAccessCode] = useState('');
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
@@ -63,7 +63,7 @@ export default function MembershipPortal() {
     try {
       const data = await request('/api/member-portal/access', {
         method: 'POST',
-        body: JSON.stringify({ membershipId, accessCode }),
+        body: JSON.stringify({ identifier: loginIdentifier, accessCode }),
       });
       sessionStorage.setItem(TOKEN_KEY, data.token);
       setToken(data.token); setMember(data.member); setAccessCode('');
@@ -138,10 +138,10 @@ export default function MembershipPortal() {
         {!member ? (
           <div className="mt-6 rounded-3xl bg-white p-6 shadow-lg sm:p-8">
             <h2 className="text-xl font-black">Member sign in</h2>
-            <p className="mt-2 text-sm text-slate-600">Use the membership reference and 4-digit numeric access code provided when you registered.</p>
+            <p className="mt-2 text-sm text-slate-600">Sign in with the email address or phone number you used when registering, plus your 4-digit access code.</p>
             <form onSubmit={signIn}>
-            <label className="mt-6 block text-sm font-bold" htmlFor="member-reference">Membership reference</label>
-            <input id="member-reference" required value={membershipId} onChange={(e) => setMembershipId(e.target.value.toUpperCase())} placeholder="RT-2026-XXXXXXXX" className="mt-2 w-full rounded-xl border border-slate-300 px-4 py-3" />
+            <label className="mt-6 block text-sm font-bold" htmlFor="member-identifier">Email address or phone number</label>
+            <input id="member-identifier" required type="text" autoComplete="username" value={loginIdentifier} onChange={(e) => setLoginIdentifier(e.target.value)} placeholder="Email or phone number used at registration" className="mt-2 w-full rounded-xl border border-slate-300 px-4 py-3" />
             <label className="mt-4 block text-sm font-bold" htmlFor="member-code">Private access code</label>
             <input id="member-code" required type="text" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} autoComplete="one-time-code" value={accessCode} onChange={(e) => setAccessCode(e.target.value.replace(/\D/g, "").slice(0, 4))} placeholder="4-digit code" className="mt-2 w-full rounded-xl border border-slate-300 px-4 py-3 tracking-widest" />
             {error && <p className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-700" role="alert">{error}</p>}
