@@ -158,7 +158,7 @@ function MemberDetails({ member, token, user, onClose, onChanged }) {
           <div className="admin-payment-list">
             {payments.map((payment) => (
               <div className="admin-payment-row" key={payment._id}>
-                <div><strong>{money(payment.amount, payment.currency)}</strong><span>{payment.method} · {payment.purpose} · {formatDate(payment.recordedAt)}</span></div>
+                <div><strong>{money(payment.amount, payment.currency)}</strong><span>{payment.method} · {payment.purpose} · {formatDate(payment.recordedAt)}</span><span>Recorded by {payment.recordedByName || 'Account'}</span>{payment.confirmedAt && <span>Confirmed by {payment.confirmedByName || 'Account'} · {formatDate(payment.confirmedAt)}</span>}{payment.appliedAt && <span>Applied by {payment.appliedByName || 'Account'} · {formatDate(payment.appliedAt)}</span>}</div>
                 <div className="admin-payment-actions"><StatusPill value={payment.status} />
                   {isAdmin && payment.status === 'pending_confirmation' && <button className="admin-small-button" disabled={busy} onClick={() => perform(`/api/members/${member._id}/payments/${payment._id}/confirm`, {}, 'Payment confirmed.')}>Confirm</button>}
                   {isAdmin && payment.status === 'confirmed' && !payment.appliedAt && ['pending_payment', 'expired'].includes(member.subscription?.status) && <button className="admin-small-button" disabled={busy} onClick={() => perform(`/api/members/${member._id}/activate`, { paymentId: payment._id }, 'Membership activated.')}>Activate</button>}
@@ -174,9 +174,10 @@ function MemberDetails({ member, token, user, onClose, onChanged }) {
           {canAcceptPayment && <button className="admin-secondary-button" disabled={busy} onClick={() => perform(`/api/members/${member._id}/payments`, { method: 'cash' }, 'Cash payment recorded and awaiting Admin confirmation.')}>Record cash payment</button>}
           {isAdmin && canAcceptPayment && <button className="admin-secondary-button" disabled={busy} onClick={() => perform(`/api/members/${member._id}/payments`, { method: 'online' }, 'Online payment recorded and awaiting Admin confirmation.')}>Record online payment</button>}
           {isAdmin && member.subscription?.status === 'active' && !member.subscription?.cancellationRequestedAt && <button className="admin-danger-button" disabled={busy} onClick={() => { if (window.confirm('Schedule cancellation for this membership?')) perform(`/api/members/${member._id}/cancel`, {}, 'Cancellation has been scheduled.'); }}>Schedule cancellation</button>}
+          {isAdmin && member.subscription?.status === 'cancellation_scheduled' && <button className="admin-secondary-button" disabled={busy} onClick={() => { if (window.confirm('Reverse the scheduled cancellation? The membership will remain active through its paid period.')) perform(`/api/members/${member._id}/cancel/reverse`, {}, 'Scheduled cancellation reversed.'); }}>Reverse scheduled cancellation</button>}
         </div>
         {busy && <p className="admin-muted admin-busy-note">Saving changes…</p>}
-        <p className="admin-permission-note">{isAdmin ? 'Administrator access: payment confirmation, activation, renewal and cancellation.' : 'Staff access: view member records and record cash payments. An administrator must confirm payments.'}</p>
+        <p className="admin-permission-note">Administrator access: member records, payment confirmation, activation, renewal and cancellation controls. Staff access is limited to membership verification.</p>
       </section>
     </div>
   ), document.body);
