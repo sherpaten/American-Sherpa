@@ -101,7 +101,7 @@ router.post('/access', accessLimiter, async (req, res) => {
       : { phone: identifier };
     const member = await getDatabase().collection('members').findOne(lookup);
     if (!member || !member.accessCodeHash || !(await bcrypt.compare(accessCode, member.accessCodeHash))) {
-      return res.status(401).json({ success: false, message: 'Membership reference or access code is incorrect.' });
+      return res.status(401).json({ success: false, message: 'Email/phone number or access code is incorrect.' });
     }
     return res.json({ success: true, token: createMemberToken(member), member: safeMember(member) });
   } catch (error) {
