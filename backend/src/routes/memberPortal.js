@@ -91,12 +91,15 @@ function safeMember(member) {
 
 router.post('/access', accessLimiter, async (req, res) => {
   try {
-    const membershipId = typeof req.body?.membershipId === 'string' ? req.body.membershipId.trim().toUpperCase() : '';
-    const accessCode = typeof req.body?.accessCode === 'string' ? req.body.accessCode.trim().toUpperCase() : '';
-    if (!membershipId || !/^\d{4}$/.test(accessCode)) {
-      return res.status(400).json({ success: false, message: 'Enter your membership reference and 4-digit numeric access code.' });
+    const identifier = typeof req.body?.identifier === 'string' ? req.body.identifier.trim() : '';
+    const accessCode = typeof req.body?.accessCode === 'string' ? req.body.accessCode.trim() : '';
+    if (!identifier || identifier.length > 254 || !/^\d{4}$/.test(accessCode)) {
+      return res.status(400).json({ success: false, message: 'Enter your registered email or phone number and 4-digit numeric access code.' });
     }
-    const member = await getDatabase().collection('members').findOne({ membershipId });
+    const lookup = identifier.includes('@')
+      ? { email: identifier.toLowerCase() }
+      : { phone: identifier };
+    const member = await getDatabase().collection('members').findOne(lookup);
     if (!member || !member.accessCodeHash || !(await bcrypt.compare(accessCode, member.accessCodeHash))) {
       return res.status(401).json({ success: false, message: 'Membership reference or access code is incorrect.' });
     }
