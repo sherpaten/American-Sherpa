@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import '../styles/admin.css';
 
@@ -158,7 +158,7 @@ function MemberDetails({ member, token, user, onClose, onChanged }) {
           <div className="admin-payment-list">
             {payments.map((payment) => (
               <div className="admin-payment-row" key={payment._id}>
-                <div><strong>{money(payment.amount, payment.currency)}</strong><span>{payment.method} · {payment.purpose} · {formatDate(payment.recordedAt)}</span></div>
+                <div><strong>{money(payment.amount, payment.currency)}</strong><span>{payment.method} · {payment.purpose} · {formatDate(payment.recordedAt)}</span><span>Recorded by {payment.recordedByName || 'Account'}</span>{payment.confirmedAt && <span>Confirmed by {payment.confirmedByName || 'Account'} · {formatDate(payment.confirmedAt)}</span>}{payment.appliedAt && <span>Applied by {payment.appliedByName || 'Account'} · {formatDate(payment.appliedAt)}</span>}</div>
                 <div className="admin-payment-actions"><StatusPill value={payment.status} />
                   {isAdmin && payment.status === 'pending_confirmation' && <button className="admin-small-button" disabled={busy} onClick={() => perform(`/api/members/${member._id}/payments/${payment._id}/confirm`, {}, 'Payment confirmed.')}>Confirm</button>}
                   {isAdmin && payment.status === 'confirmed' && !payment.appliedAt && ['pending_payment', 'expired'].includes(member.subscription?.status) && <button className="admin-small-button" disabled={busy} onClick={() => perform(`/api/members/${member._id}/activate`, { paymentId: payment._id }, 'Membership activated.')}>Activate</button>}
@@ -171,12 +171,13 @@ function MemberDetails({ member, token, user, onClose, onChanged }) {
         {issuedAccessCode && <div className="admin-success"><strong>One-time member access code:</strong><p className="mt-2 font-mono text-xl tracking-widest">{issuedAccessCode}</p><button className="admin-small-button mt-2" onClick={() => navigator.clipboard?.writeText(issuedAccessCode)}>Copy code</button><p className="mt-2 text-xs">Share this securely with the member. It will not be shown again.</p></div>}
         <div className="admin-modal-actions">
           {isAdmin && <button className="admin-secondary-button" disabled={busy} onClick={issueAccessCode}>Issue / reset member access code</button>}
-          {canAcceptPayment && <button className="admin-secondary-button" disabled={busy} onClick={() => perform(`/api/members/${member._id}/payments`, { method: 'cash' }, 'Cash payment recorded and awaiting Admin confirmation.')}>Record cash payment</button>}
+          {isAdmin && canAcceptPayment && <button className="admin-secondary-button" disabled={busy} onClick={() => perform(`/api/members/${member._id}/payments`, { method: 'cash' }, 'Cash payment recorded and awaiting Admin confirmation.')}>Record cash payment</button>}
           {isAdmin && canAcceptPayment && <button className="admin-secondary-button" disabled={busy} onClick={() => perform(`/api/members/${member._id}/payments`, { method: 'online' }, 'Online payment recorded and awaiting Admin confirmation.')}>Record online payment</button>}
           {isAdmin && member.subscription?.status === 'active' && !member.subscription?.cancellationRequestedAt && <button className="admin-danger-button" disabled={busy} onClick={() => { if (window.confirm('Schedule cancellation for this membership?')) perform(`/api/members/${member._id}/cancel`, {}, 'Cancellation has been scheduled.'); }}>Schedule cancellation</button>}
+          {isAdmin && member.subscription?.status === 'cancellation_scheduled' && <button className="admin-secondary-button" disabled={busy} onClick={() => { if (window.confirm('Reverse the scheduled cancellation? The membership will remain active through its paid period.')) perform(`/api/members/${member._id}/cancel/reverse`, {}, 'Scheduled cancellation reversed.'); }}>Reverse scheduled cancellation</button>}
         </div>
         {busy && <p className="admin-muted admin-busy-note">Saving changes…</p>}
-        <p className="admin-permission-note">{isAdmin ? 'Administrator access: payment confirmation, activation, renewal and cancellation.' : 'Staff access: view member records and record cash payments. An administrator must confirm payments.'}</p>
+        <p className="admin-permission-note">Administrator access: member records, payment confirmation, activation, renewal and cancellation controls. Staff access is limited to membership verification.</p>
       </section>
     </div>
   ), document.body);
@@ -223,6 +224,93 @@ function StaffDialog({ token, onClose }) {
   ), document.body);
 }
 
+function StaffVerification({ token, user, onLogout }) {
+  const [membershipId, setMembershipId] = useState('');
+  const [member, setMember] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function verify(event) {
+    event.preventDefault();
+    const id = membershipId.trim();
+    if (!id) return;
+    setBusy(true); setError(''); setMember(null);
+    try {
+      const data = await apiRequest(`/api/members/verify/${encodeURIComponent(id)}`, { token });
+      setMember(data.member);
+    } catch (err) { setError(err.message); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <div className="admin-app">
+      <aside className="admin-sidebar">
+        <a className="admin-sidebar-brand" href="/admin"><span className="admin-brand-mark"><Icon name="wave" size={25} /></span><span>RIPTIDES<small>MEMBERSHIP CHECK</small></span></a>
+        <div className="admin-sidebar-bottom"><div className="admin-user-avatar">{(user.name || 'S').slice(0, 1).toUpperCase()}</div><div className="admin-user-meta"><strong>{user.name}</strong><span>Staff</span></div><button className="admin-icon-button admin-logout" onClick={onLogout} title="Sign out" aria-label="Sign out"><Icon name="logout" /></button></div>
+      </aside>
+      <main className="admin-main">
+        <header className="admin-topbar"><div><span className="admin-breadcrumb">Workspace /</span><strong>Membership verification</strong></div><span className="admin-role-tag"><Icon name="shield" size={14} /> Staff</span></header>
+        <div className="admin-content">
+          <div className="admin-page-heading"><div><p className="admin-eyebrow">STAFF TOOL</p><h1>Verify membership</h1><p className="admin-muted">Enter the membership ID shown by the customer to check whether their membership is currently valid.</p></div></div>
+          <section className="admin-table-card admin-verify-card">
+            <div className="admin-table-heading"><div><h2>Membership check</h2><p className="admin-muted">Staff can verify status only. Member contact details and payment records are not available.</p></div></div>
+            <form className="admin-verify-form" onSubmit={verify}>
+              <label htmlFor="staff-membership-id">Membership ID</label>
+              <div className="admin-verify-input-row"><input id="staff-membership-id" value={membershipId} onChange={(event) => setMembershipId(event.target.value)} placeholder="e.g. RT-2026-XXXXXXXX" autoComplete="off" required /><button className="admin-primary-button" disabled={busy}>{busy ? 'Checking…' : 'Verify membership'}</button></div>
+            </form>
+            {error && <p className="admin-alert admin-verify-result">{error}</p>}
+            {member && <div className={member.isActive ? 'admin-verify-result admin-verify-active' : 'admin-verify-result admin-verify-inactive'}>
+              <div className="admin-verify-result-head"><strong>{member.isActive ? 'Membership is active' : 'Membership is not active'}</strong><StatusPill value={member.status} /></div>
+              <div className="admin-verify-details"><div><span>Member</span><strong>{member.fullName}</strong></div><div><span>Membership ID</span><strong>{member.membershipId}</strong></div><div><span>Plan</span><strong>{member.plan?.name || '—'}</strong></div><div><span>Valid through</span><strong>{formatDate(member.currentPeriodEnd)}</strong></div>
+              {member.cancellationEffectiveAt && <div><span>Cancellation effective</span><strong>{formatDate(member.cancellationEffectiveAt)}</strong></div>}</div>
+              <p>{member.isActive ? 'This membership is currently valid. The customer may use the membership benefits.' : 'Do not apply membership benefits until an administrator confirms the account status.'}</p>
+            </div>}
+          </section>
+          <p className="admin-footer-note"><Icon name="shield" size={14} /> Staff access is limited to membership verification. No member directory, contact information, payments or account controls.</p>
+        </div>
+      </main>
+    </div>
+  );
+}
+
+function StaffManagementDialog({ token, onClose }) {
+  const [staff, setStaff] = useState([]);
+  const [busy, setBusy] = useState(true);
+  const [workingId, setWorkingId] = useState('');
+  const [error, setError] = useState('');
+
+  const load = useCallback(async () => {
+    setBusy(true); setError('');
+    try { const data = await apiRequest('/api/auth/staff', { token }); setStaff(data.staff || []); }
+    catch (err) { setError(err.message); }
+    finally { setBusy(false); }
+  }, [token]);
+
+  useEffect(() => { load(); }, [load]);
+
+  async function toggle(account) {
+    const next = !account.isActive;
+    if (!window.confirm(`${next ? 'Enable' : 'Disable'} staff access for ${account.name}?`)) return;
+    setWorkingId(account.id); setError('');
+    try {
+      await apiRequest(`/api/auth/staff/${account.id}/status`, { token, method: 'PATCH', body: JSON.stringify({ isActive: next }) });
+      await load();
+    } catch (err) { setError(err.message); }
+    finally { setWorkingId(''); }
+  }
+
+  return createPortal((
+    <div className="admin-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <section className="admin-staff-modal" role="dialog" aria-modal="true" aria-labelledby="staff-manage-title">
+        <div className="admin-modal-head"><div><p className="admin-eyebrow">TEAM ACCESS</p><h2 id="staff-manage-title">Manage staff accounts</h2></div><button className="admin-icon-button" onClick={onClose} aria-label="Close"><Icon name="close" /></button></div>
+        {error && <p className="admin-alert">{error}</p>}
+        {busy ? <p className="admin-muted">Loading staff accounts…</p> : staff.length ? <div className="admin-staff-list">{staff.map((account) => <div className="admin-staff-row" key={account.id}><div><strong>{account.name}</strong><span>{account.email}</span><small>Last login: {formatDate(account.lastLoginAt)}</small></div><div><StatusPill value={account.isActive ? 'active' : 'suspended'} /><button className={account.isActive ? 'admin-danger-button' : 'admin-small-button'} disabled={workingId === account.id} onClick={() => toggle(account)}>{workingId === account.id ? 'Saving…' : account.isActive ? 'Disable' : 'Enable'}</button></div></div>)}</div> : <p className="admin-empty-inline">No staff accounts have been created yet.</p>}
+        <div className="admin-modal-actions"><button className="admin-secondary-button" onClick={load} disabled={busy}>Refresh staff list</button></div>
+      </section>
+    </div>
+  ), document.body);
+}
+
 function Dashboard({ token, user, onLogout }) {
   const [members, setMembers] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, pages: 1, total: 0 });
@@ -231,6 +319,8 @@ function Dashboard({ token, user, onLogout }) {
   const [status, setStatus] = useState('');
   const [selectedMember, setSelectedMember] = useState(null);
   const [showStaff, setShowStaff] = useState(false);
+  const [showStaffManagement, setShowStaffManagement] = useState(false);
+  const [summary, setSummary] = useState({ total: 0, active: 0, pending: 0, expired: 0, cancelled: 0, cancellation_scheduled: 0, suspended: 0 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
@@ -255,12 +345,12 @@ function Dashboard({ token, user, onLogout }) {
 
   useEffect(() => { loadMembers(1); }, [loadMembers]);
 
-  const summary = useMemo(() => ({
-    active: members.filter((item) => item.status === 'active').length,
-    pending: members.filter((item) => item.status === 'pending').length,
-    expired: members.filter((item) => item.status === 'expired').length,
-    cancelled: members.filter((item) => item.status === 'cancelled').length,
-  }), [members]);
+  const loadSummary = useCallback(async () => {
+    try { const data = await apiRequest('/api/members/summary', { token }); setSummary(data.summary); }
+    catch (err) { setError(err.message); }
+  }, [token]);
+
+  useEffect(() => { loadSummary(); }, [loadSummary]);
 
   async function openMember(item) {
     setError('');
@@ -271,7 +361,7 @@ function Dashboard({ token, user, onLogout }) {
   }
 
   async function refreshSelected() {
-    await loadMembers(pagination.page, true);
+    await Promise.all([loadSummary(), loadMembers(pagination.page, true)]);
     if (selectedMember?._id) {
       const data = await apiRequest(`/api/members/${selectedMember._id}`, { token });
       setSelectedMember(data.member);
@@ -292,14 +382,16 @@ function Dashboard({ token, user, onLogout }) {
         <div className="admin-sidebar-bottom"><div className="admin-user-avatar">{(user.name || 'R').slice(0, 1).toUpperCase()}</div><div className="admin-user-meta"><strong>{user.name}</strong><span>{user.role}</span></div><button className="admin-icon-button admin-logout" onClick={onLogout} title="Sign out" aria-label="Sign out"><Icon name="logout" /></button></div>
       </aside>
       <main className="admin-main">
-        <header className="admin-topbar"><div><span className="admin-breadcrumb">Workspace /</span><strong>Memberships</strong></div><div className="admin-top-actions"><span className="admin-role-tag"><Icon name="shield" size={14} /> {user.role}</span><button className="admin-secondary-button admin-refresh" onClick={() => loadMembers(pagination.page, true)} disabled={refreshing}><Icon name="refresh" size={16} /> {refreshing ? 'Refreshing' : 'Refresh'}</button></div></header>
+        <header className="admin-topbar"><div><span className="admin-breadcrumb">Workspace /</span><strong>Memberships</strong></div><div className="admin-top-actions"><span className="admin-role-tag"><Icon name="shield" size={14} /> {user.role}</span><button className="admin-secondary-button admin-refresh" onClick={() => Promise.all([loadSummary(), loadMembers(pagination.page, true)])} disabled={refreshing}><Icon name="refresh" size={16} /> {refreshing ? 'Refreshing' : 'Refresh'}</button></div></header>
         <div className="admin-content">
-          <div className="admin-page-heading"><div><p className="admin-eyebrow">OVERVIEW</p><h1>Memberships</h1><p className="admin-muted">Manage member records, payments and access status.</p></div>{user.role === 'admin' && <button className="admin-primary-button admin-add-staff" onClick={() => setShowStaff(true)}><Icon name="plus" /> Add staff</button>}</div>
+          <div className="admin-page-heading"><div><p className="admin-eyebrow">OVERVIEW</p><h1>Memberships</h1><p className="admin-muted">Manage member records, payments and access status.</p></div>{user.role === 'admin' && <div className="admin-heading-actions"><button className="admin-secondary-button" onClick={() => setShowStaffManagement(true)}>Manage staff</button><button className="admin-primary-button admin-add-staff" onClick={() => setShowStaff(true)}><Icon name="plus" /> Add staff</button></div>}</div>
           <div className="admin-stats-grid">
-            <article className="admin-stat-card"><span>Total members</span><strong>{pagination.total}</strong><small>All matching records</small></article>
-            <article className="admin-stat-card"><span>Active on this page</span><strong>{summary.active}</strong><small>Current page</small></article>
-            <article className="admin-stat-card"><span>Pending on this page</span><strong>{summary.pending}</strong><small>Awaiting payment or review</small></article>
-            <article className="admin-stat-card"><span>Expired / cancelled</span><strong>{summary.expired + summary.cancelled}</strong><small>Current page</small></article>
+            <article className="admin-stat-card"><span>Total members</span><strong>{summary.total}</strong><small>All membership records</small></article>
+            <article className="admin-stat-card"><span>Active</span><strong>{summary.active}</strong><small>Currently valid</small></article>
+            <article className="admin-stat-card"><span>Pending</span><strong>{summary.pending}</strong><small>Awaiting payment or review</small></article>
+            <article className="admin-stat-card"><span>Cancellation scheduled</span><strong>{summary.cancellation_scheduled}</strong><small>Still valid until end date</small></article>
+            <article className="admin-stat-card"><span>Expired</span><strong>{summary.expired}</strong><small>Membership period ended</small></article>
+            <article className="admin-stat-card"><span>Cancelled / suspended</span><strong>{summary.cancelled + summary.suspended}</strong><small>Access not active</small></article>
           </div>
           <section className="admin-table-card">
             <div className="admin-table-heading"><div><h2>Member directory</h2><p className="admin-muted">{pagination.total} records found</p></div><form className="admin-search-form" onSubmit={applySearch}><div className="admin-search-box"><Icon name="search" size={17} /><input aria-label="Search members" placeholder="Search name, email or ID" value={searchInput} onChange={(event) => setSearchInput(event.target.value)} /></div><select aria-label="Filter by status" value={status} onChange={(event) => setStatus(event.target.value)}><option value="">All statuses</option><option value="active">Active</option><option value="pending">Pending</option><option value="expired">Expired</option><option value="cancellation_scheduled">Cancellation scheduled</option><option value="cancelled">Cancelled</option><option value="suspended">Suspended</option></select><button className="admin-secondary-button" type="submit">Search</button></form></div>
@@ -316,6 +408,7 @@ function Dashboard({ token, user, onLogout }) {
       </main>
       {selectedMember && <MemberDetails member={selectedMember} token={token} user={user} onClose={() => setSelectedMember(null)} onChanged={refreshSelected} />}
       {showStaff && <StaffDialog token={token} onClose={() => setShowStaff(false)} />}
+      {showStaffManagement && <StaffManagementDialog token={token} onClose={() => setShowStaffManagement(false)} />}
     </div>
   );
 }
@@ -350,5 +443,6 @@ export default function Admin() {
 
   if (checking) return <div className="admin-login-shell"><p className="admin-muted">Verifying your secure session…</p></div>;
   if (!token || !user) return <Login onLogin={login} />;
+  if (user.role === 'staff') return <StaffVerification token={token} user={user} onLogout={logout} />;
   return <Dashboard token={token} user={user} onLogout={logout} />;
 }

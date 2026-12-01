@@ -222,13 +222,32 @@ router.post('/register', async (req, res) => {
 });
 
 // ========================================
-// MEMBER LIST - ADMIN AND STAFF
+// ADMIN MEMBERSHIP SUMMARY
+// ========================================
+
+router.get('/summary', authenticateToken, requireRole('admin'), async (req, res) => {
+  try {
+    const members = getDatabase().collection('members');
+    await syncMembershipStatuses(members);
+    const statuses = ['active', 'pending', 'expired', 'cancelled', 'cancellation_scheduled', 'suspended'];
+    const counts = await members.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]).toArray();
+    const summary = Object.fromEntries(statuses.map((status) => [status, 0]));
+    for (const item of counts) if (Object.prototype.hasOwnProperty.call(summary, item._id)) summary[item._id] = item.count;
+    return res.json({ success: true, summary: { total: counts.reduce((sum, item) => sum + item.count, 0), ...summary } });
+  } catch (error) {
+    console.error('Membership summary error:', error);
+    return res.status(500).json({ success: false, message: 'Unable to retrieve membership summary.' });
+  }
+});
+
+// ========================================
+// MEMBER LIST - ADMIN ONLY
 // ========================================
 
 router.get(
   '/',
   authenticateToken,
-  requireRole('admin', 'staff'),
+  requireRole('admin'),
   async (req, res) => {
     try {
       const database = getDatabase();
@@ -335,7 +354,7 @@ router.get(
         member: {
           membershipId: member.membershipId,
           fullName: member.fullName,
-          plan: member.plan,
+          plan: { name: member.plan?.name || 'Membership' },
           status: isActive ? 'active' : member.status,
           isActive: Boolean(isActive),
           currentPeriodEnd: member.subscription?.currentPeriodEnd || null,
@@ -360,7 +379,7 @@ router.get(
 router.get(
   '/:memberId',
   authenticateToken,
-  requireRole('admin', 'staff'),
+  requireRole('admin'),
   async (req, res) => {
     try {
       if (!isValidObjectId(req.params.memberId)) {
@@ -382,9 +401,26 @@ router.get(
         });
       }
 
+      const payments = member.payments || [];
+      const actorIds = [...new Set(payments.flatMap((payment) =>
+        [payment.recordedBy, payment.confirmedBy, payment.appliedBy]
+          .filter((id) => typeof id === 'string' && ObjectId.isValid(id))
+      ))].map((id) => new ObjectId(id));
+      const actors = actorIds.length
+        ? await database.collection('users').find({ _id: { $in: actorIds } }).project({ name: 1 }).toArray()
+        : [];
+      const actorNames = new Map(actors.map((actor) => [actor._id.toString(), actor.name]));
+      const safeMember = publicMember(member);
+      safeMember.payments = (safeMember.payments || []).map((payment) => ({
+        ...payment,
+        recordedByName: actorNames.get(payment.recordedBy) || 'Account',
+        confirmedByName: payment.confirmedBy ? (actorNames.get(payment.confirmedBy) || 'Account') : null,
+        appliedByName: payment.appliedBy ? (actorNames.get(payment.appliedBy) || 'Account') : null,
+      }));
+
       return res.json({
         success: true,
-        member: publicMember(member),
+        member: safeMember,
       });
     } catch (error) {
       console.error('Member details error:', error);
@@ -439,7 +475,7 @@ router.post(
 router.post(
   '/:memberId/payments',
   authenticateToken,
-  requireRole('admin', 'staff'),
+  requireRole('admin'),
   async (req, res) => {
     try {
       if (!isValidObjectId(req.params.memberId)) {
@@ -455,13 +491,6 @@ router.post(
         return res.status(400).json({
           success: false,
           message: 'Payment method must be cash or online.',
-        });
-      }
-
-      if (req.user.role === 'staff' && method !== 'cash') {
-        return res.status(403).json({
-          success: false,
-          message: 'Staff can only record cash payments.',
         });
       }
 
@@ -825,6 +854,50 @@ router.post(
     }
   }
 );
+
+// ========================================
+// REVERSE SCHEDULED CANCELLATION - ADMIN ONLY
+// ========================================
+
+router.post('/:memberId/cancel/reverse', authenticateToken, requireRole('admin'), async (req, res) => {
+  try {
+    if (!isValidObjectId(req.params.memberId)) {
+      return res.status(400).json({ success: false, message: 'Invalid member ID.' });
+    }
+    const members = getDatabase().collection('members');
+    const memberId = new ObjectId(req.params.memberId);
+    const member = await members.findOne({ _id: memberId });
+    if (!member) return res.status(404).json({ success: false, message: 'Member not found.' });
+
+    const now = new Date();
+    const periodEnd = member.subscription?.currentPeriodEnd ? new Date(member.subscription.currentPeriodEnd) : null;
+    if (member.subscription?.status !== 'cancellation_scheduled' ||
+        !member.subscription?.cancellationEffectiveAt ||
+        new Date(member.subscription.cancellationEffectiveAt) <= now ||
+        !periodEnd || periodEnd <= now) {
+      return res.status(409).json({ success: false, message: 'This scheduled cancellation can no longer be reversed.' });
+    }
+
+    const result = await members.updateOne(
+      { _id: memberId, 'subscription.status': 'cancellation_scheduled' },
+      { $set: {
+        status: 'active',
+        'subscription.status': 'active',
+        'subscription.cancellationRequestedAt': null,
+        'subscription.cancellationEffectiveAt': null,
+        'subscription.cancellationRequestedBy': null,
+        updatedAt: now,
+      } }
+    );
+    if (result.modifiedCount !== 1) {
+      return res.status(409).json({ success: false, message: 'Membership changed before the cancellation could be reversed. Refresh and try again.' });
+    }
+    return res.json({ success: true, message: 'Scheduled cancellation reversed. Membership remains active through its paid period.' });
+  } catch (error) {
+    console.error('Cancellation reversal error:', error);
+    return res.status(500).json({ success: false, message: 'Unable to reverse scheduled cancellation.' });
+  }
+});
 
 // ========================================
 // RECORD CANCELLATION REQUEST - ADMIN ONLY

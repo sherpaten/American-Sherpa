@@ -1,6 +1,7 @@
 ﻿
 const express = require('express');
 const bcrypt = require('bcryptjs');
+const { ObjectId } = require('mongodb');
 const { rateLimit } = require('express-rate-limit');
 
 const { getDatabase } = require('../config/database');
@@ -233,5 +234,45 @@ router.post(
     }
   }
 );
+
+// ========================================
+// ADMIN STAFF ACCOUNT MANAGEMENT
+// ========================================
+
+router.get('/staff', authenticateToken, requireRole('admin'), async (req, res) => {
+  try {
+    const staff = await getDatabase().collection('users')
+      .find({ role: 'staff' })
+      .project({ passwordHash: 0 })
+      .sort({ createdAt: -1 })
+      .toArray();
+    return res.json({
+      success: true,
+      staff: staff.map(({ _id, name, email, isActive, createdAt, lastLoginAt }) => ({
+        id: _id.toString(), name, email, isActive: isActive === true, createdAt, lastLoginAt: lastLoginAt || null,
+      })),
+    });
+  } catch (error) {
+    console.error('Staff list error:', error);
+    return res.status(500).json({ success: false, message: 'Unable to retrieve staff accounts.' });
+  }
+});
+
+router.patch('/staff/:staffId/status', authenticateToken, requireRole('admin'), async (req, res) => {
+  try {
+    if (!ObjectId.isValid(req.params.staffId) || typeof req.body?.isActive !== 'boolean') {
+      return res.status(400).json({ success: false, message: 'A valid staff account and status are required.' });
+    }
+    const result = await getDatabase().collection('users').updateOne(
+      { _id: new ObjectId(req.params.staffId), role: 'staff' },
+      { $set: { isActive: req.body.isActive, updatedAt: new Date() } }
+    );
+    if (result.matchedCount !== 1) return res.status(404).json({ success: false, message: 'Staff account not found.' });
+    return res.json({ success: true, message: req.body.isActive ? 'Staff account enabled.' : 'Staff account disabled.' });
+  } catch (error) {
+    console.error('Staff status update error:', error);
+    return res.status(500).json({ success: false, message: 'Unable to update staff account.' });
+  }
+});
 
 module.exports = router;
