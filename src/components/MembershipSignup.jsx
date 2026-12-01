@@ -130,6 +130,16 @@ export default function MembershipSignup() {
               </p>
             </div>
 
+            <div className="mt-6 flex flex-col gap-3 rounded-2xl border border-[#5ED7E5]/30 bg-white/10 p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h3 className="font-black text-white">Already a RipTides member?</h3>
+                <p className="mt-1 text-sm leading-5 text-white/70">Sign in with your registered email or phone number and 4-digit access code.</p>
+              </div>
+              <a href="/membership-portal" className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full bg-[#5ED7E5] px-5 py-3 text-sm font-black text-[#06283D] transition hover:bg-white">
+                Member Sign In
+              </a>
+            </div>
+
             {success ? (
               <div className="mt-7 rounded-2xl border border-[#5ED7E5]/30 bg-white/10 p-6 text-center" role="status" aria-live="polite">
                 <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#5ED7E5] text-2xl font-black text-[#06283D]">✓</div>
