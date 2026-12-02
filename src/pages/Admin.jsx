@@ -510,6 +510,133 @@ function Dashboard({ token, user, onLogout }) {
   );
 }
 
+
+function StaffWorkspace({ token, user, onLogout }) {
+  const [query, setQuery] = useState('');
+  const [members, setMembers] = useState([]);
+  const [selected, setSelected] = useState(null);
+  const [plans, setPlans] = useState([]);
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [registration, setRegistration] = useState({ fullName: '', email: '', phone: '', planId: '' });
+  const [edit, setEdit] = useState({ fullName: '', email: '', phone: '' });
+  const [paymentMethod, setPaymentMethod] = useState('cash');
+
+  useEffect(() => {
+    apiRequest('/api/members/plans')
+      .then((data) => setPlans(data.plans || []))
+      .catch((err) => setError(err.message));
+  }, []);
+
+  async function searchMembers(event) {
+    event?.preventDefault();
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const params = new URLSearchParams({ search: query.trim(), limit: '50' });
+      const data = await apiRequest('/api/members?' + params.toString(), { token });
+      setMembers(data.members || []);
+      setSelected(null);
+    } catch (err) { setError(err.message); }
+    finally { setBusy(false); }
+  }
+
+  async function openMember(member) {
+    setError(''); setNotice('');
+    try {
+      const data = await apiRequest('/api/members/' + member._id, { token });
+      setSelected(data.member);
+      setEdit({ fullName: data.member.fullName || '', email: data.member.email || '', phone: data.member.phone || '' });
+    } catch (err) { setError(err.message); }
+  }
+
+  async function registerMember(event) {
+    event.preventDefault(); setBusy(true); setError(''); setNotice('');
+    try {
+      const data = await apiRequest('/api/members/register', { method: 'POST', body: JSON.stringify(registration) });
+      setNotice('Member registered. Membership ID: ' + data.member.membershipId + '. Give the access code to the member securely: ' + data.member.accessCode);
+      setRegistration({ fullName: '', email: '', phone: '', planId: '' });
+      await searchMembers();
+    } catch (err) { setError(err.message); }
+    finally { setBusy(false); }
+  }
+
+  async function saveMember(event) {
+    event.preventDefault(); if (!selected) return;
+    setBusy(true); setError(''); setNotice('');
+    try {
+      await apiRequest('/api/members/' + selected._id, { token, method: 'PATCH', body: JSON.stringify(edit) });
+      setNotice('Member details updated.');
+      await openMember(selected);
+      await searchMembers();
+    } catch (err) { setError(err.message); }
+    finally { setBusy(false); }
+  }
+
+  async function deactivateMember() {
+    if (!selected || !window.confirm('Deactivate this membership? The member and payment records will be retained.')) return;
+    setBusy(true); setError(''); setNotice('');
+    try {
+      await apiRequest('/api/members/' + selected._id + '/deactivate', { token, method: 'POST' });
+      setNotice('Membership deactivated. Records retained.');
+      await searchMembers();
+      setSelected(null);
+    } catch (err) { setError(err.message); }
+    finally { setBusy(false); }
+  }
+
+  async function recordPayment() {
+    if (!selected) return;
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const data = await apiRequest('/api/members/' + selected._id + '/payments', { token, method: 'POST', body: JSON.stringify({ method: paymentMethod }) });
+      setNotice(data.message || 'Payment recorded.');
+    } catch (err) { setError(err.message); }
+    finally { setBusy(false); }
+  }
+
+  return <div className="admin-app">
+    <aside className="admin-sidebar">
+      <a className="admin-sidebar-brand" href="/admin"><span className="admin-brand-mark"><Icon name="wave" size={25} /></span><span>RIPTIDES<small>STAFF WORKSPACE</small></span></a>
+      <div className="admin-sidebar-bottom"><div className="admin-user-avatar">{(user.name || 'S').slice(0, 1).toUpperCase()}</div><div className="admin-user-meta"><strong>{user.name}</strong><span>Staff</span></div><button className="admin-icon-button admin-logout" onClick={onLogout} title="Sign out"><Icon name="logout" /></button></div>
+    </aside>
+    <main className="admin-main">
+      <header className="admin-topbar"><div><span className="admin-breadcrumb">Workspace /</span><strong>Member operations</strong></div><span className="admin-role-tag"><Icon name="shield" size={14} /> Staff</span></header>
+      <div className="admin-content">
+        <div className="admin-page-heading"><div><p className="admin-eyebrow">STAFF WORKSPACE</p><h1>Member operations</h1><p className="admin-muted">Register members, find records, update contact details, record in-person payments and deactivate memberships.</p></div></div>
+        {error && <p className="admin-alert" role="alert">{error}</p>}
+        {notice && <p className="admin-verify-result admin-verify-active" role="status">{notice}</p>}
+        <section className="admin-table-card">
+          <div className="admin-table-heading"><div><h2>Register a member</h2><p className="admin-muted">Payment confirmation and activation remain an admin responsibility.</p></div></div>
+          <form className="grid gap-3 md:grid-cols-2" onSubmit={registerMember}>
+            <input required placeholder="Full name" value={registration.fullName} onChange={e => setRegistration({...registration, fullName:e.target.value})} />
+            <input required type="email" placeholder="Email" value={registration.email} onChange={e => setRegistration({...registration, email:e.target.value})} />
+            <input required placeholder="Phone" value={registration.phone} onChange={e => setRegistration({...registration, phone:e.target.value})} />
+            <select required value={registration.planId} onChange={e => setRegistration({...registration, planId:e.target.value})}><option value="">Select membership plan</option>{plans.map(plan => <option key={plan.id} value={plan.id}>{plan.name}</option>)}</select>
+            <button className="admin-primary-button" disabled={busy}>Register member</button>
+          </form>
+        </section>
+        <section className="admin-table-card">
+          <div className="admin-table-heading"><div><h2>Search members</h2><p className="admin-muted">Search by name, email, phone or membership ID.</p></div></div>
+          <form className="admin-search-form" onSubmit={searchMembers}><div className="admin-search-box"><Icon name="search" size={17}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search member records"/></div><button className="admin-primary-button" disabled={busy}>Search</button></form>
+          {members.length > 0 && <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Member</th><th>Membership ID</th><th>Plan</th><th>Status</th><th/></tr></thead><tbody>{members.map(m => <tr key={m._id}><td><strong>{m.fullName}</strong><span>{m.email}</span></td><td>{m.membershipId}</td><td>{m.plan?.name || '—'}</td><td><StatusPill value={m.status}/></td><td><button className="admin-view-button" onClick={() => openMember(m)}>Manage</button></td></tr>)}</tbody></table></div>}
+        </section>
+        {selected && <section className="admin-table-card">
+          <div className="admin-table-heading"><div><h2>{selected.fullName}</h2><p className="admin-muted">{selected.membershipId} · {selected.plan?.name || 'Membership'}</p></div></div>
+          <form className="grid gap-3 md:grid-cols-2" onSubmit={saveMember}>
+            <input required value={edit.fullName} onChange={e => setEdit({...edit,fullName:e.target.value})} placeholder="Full name"/>
+            <input required type="email" value={edit.email} onChange={e => setEdit({...edit,email:e.target.value})} placeholder="Email"/>
+            <input required value={edit.phone} onChange={e => setEdit({...edit,phone:e.target.value})} placeholder="Phone"/>
+            <button className="admin-primary-button" disabled={busy}>Save contact details</button>
+          </form>
+          <div className="mt-5 flex flex-wrap items-center gap-3"><select value={paymentMethod} onChange={e => setPaymentMethod(e.target.value)}><option value="cash">Cash received</option><option value="card">Card received at restaurant</option></select><button className="admin-secondary-button" disabled={busy} onClick={recordPayment}>Record payment</button><button className="admin-danger-button" disabled={busy || selected.status === 'deactivated'} onClick={deactivateMember}>Deactivate membership</button></div>
+          <p className="admin-footer-note">Staff cannot change plans or prices, manage staff accounts, confirm payments, activate memberships or view payment history.</p>
+        </section>}
+      </div>
+    </main>
+  </div>;
+}
+
 export default function Admin() {
   const [token, setToken] = useState(() => sessionStorage.getItem(TOKEN_KEY) || '');
   const [user, setUser] = useState(null);
@@ -540,6 +667,6 @@ export default function Admin() {
 
   if (checking) return <div className="admin-login-shell"><p className="admin-muted">Verifying your secure session…</p></div>;
   if (!token || !user) return <Login onLogin={login} />;
-  if (user.role === 'staff') return <StaffVerification token={token} user={user} onLogout={logout} />;
+  if (user.role === 'staff') return <StaffWorkspace token={token} user={user} onLogout={logout} />;
   return <Dashboard token={token} user={user} onLogout={logout} />;
 }
