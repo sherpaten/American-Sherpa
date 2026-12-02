@@ -563,10 +563,15 @@ router.post(
 
       const { method } = req.body || {};
 
-      if (!['cash', 'card', 'online'].includes(method)) {
+      const allowedMethods = req.user.role === 'staff'
+        ? ['cash', 'card']
+        : ['cash', 'card', 'online'];
+      if (!allowedMethods.includes(method)) {
         return res.status(400).json({
           success: false,
-          message: 'Payment method must be cash or online.',
+          message: req.user.role === 'staff'
+            ? 'Staff can record only cash or card payments received at the restaurant.'
+            : 'Payment method must be cash, card or online.',
         });
       }
 
