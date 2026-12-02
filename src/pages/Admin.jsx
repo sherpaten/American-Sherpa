@@ -608,12 +608,20 @@ function StaffWorkspace({ token, user, onLogout }) {
         {notice && <p className="admin-verify-result admin-verify-active" role="status">{notice}</p>}
         <section className="admin-table-card">
           <div className="admin-table-heading"><div><h2>Register a member</h2><p className="admin-muted">Payment confirmation and activation remain an admin responsibility.</p></div></div>
-          <form className="grid gap-3 md:grid-cols-2" onSubmit={registerMember}>
-            <input required placeholder="Full name" value={registration.fullName} onChange={e => setRegistration({...registration, fullName:e.target.value})} />
-            <input required type="email" placeholder="Email" value={registration.email} onChange={e => setRegistration({...registration, email:e.target.value})} />
-            <input required placeholder="Phone" value={registration.phone} onChange={e => setRegistration({...registration, phone:e.target.value})} />
-            <select required value={registration.planId} onChange={e => setRegistration({...registration, planId:e.target.value})}><option value="">Select membership plan</option>{plans.map(plan => <option key={plan.id} value={plan.id}>{plan.name}</option>)}</select>
-            <button className="admin-primary-button" disabled={busy}>Register member</button>
+          <form className="admin-advanced-form" onSubmit={registerMember}>
+            <div className="admin-form-section">
+              <div className="admin-form-section-heading"><span className="admin-form-step">01</span><div><h3>Personal information</h3><p>Enter the member's legal name and contact details.</p></div></div>
+              <div className="admin-form-grid">
+                <label className="admin-field"><span>Full name <b>*</b></span><input required maxLength={120} autoComplete="name" placeholder="e.g. Alex Sherpa" value={registration.fullName} onChange={e => setRegistration({...registration, fullName:e.target.value})} /></label>
+                <label className="admin-field"><span>Email address <b>*</b></span><input required type="email" autoComplete="email" placeholder="name@example.com" value={registration.email} onChange={e => setRegistration({...registration, email:e.target.value})} /></label>
+                <label className="admin-field"><span>Phone number <b>*</b></span><input required type="tel" autoComplete="tel" placeholder="Include country code" value={registration.phone} onChange={e => setRegistration({...registration, phone:e.target.value})} /></label>
+              </div>
+            </div>
+            <div className="admin-form-section">
+              <div className="admin-form-section-heading"><span className="admin-form-step">02</span><div><h3>Membership selection</h3><p>Choose the plan requested by the member.</p></div></div>
+              <label className="admin-field"><span>Membership plan <b>*</b></span><select required value={registration.planId} onChange={e => setRegistration({...registration, planId:e.target.value})}><option value="">Select membership plan</option>{plans.map(plan => <option key={plan.id} value={plan.id}>{plan.name} · {money(plan.monthlyPrice, plan.currency)} / month</option>)}</select></label>
+            </div>
+            <div className="admin-form-footer"><p>Registration creates a pending member record. An administrator must confirm payment and activate the membership.</p><button className="admin-primary-button" type="submit" disabled={busy || !plans.length}>{busy ? 'Registering…' : 'Register member'} <Icon name="arrow" size={16}/></button></div>
           </form>
         </section>
         <section className="admin-table-card admin-staff-directory">
@@ -629,16 +637,28 @@ function StaffWorkspace({ token, user, onLogout }) {
           <p className="admin-search-hint">Tip: You can search using a partial name, email, phone number or the full membership ID.</p>
           {members.length > 0 ? <div className="admin-table-wrap"><table className="admin-table admin-staff-results"><thead><tr><th>Member</th><th>Membership ID</th><th>Membership plan</th><th>Current status</th><th className="admin-result-action-heading">Action</th></tr></thead><tbody>{members.map(m => <tr key={m._id}><td><strong>{m.fullName}</strong><span>{m.email}</span><small>{m.phone || 'Phone not provided'}</small></td><td className="admin-id-cell">{m.membershipId}</td><td>{m.plan?.name || '—'}</td><td><StatusPill value={m.status}/></td><td><button className="admin-view-button" onClick={() => openMember(m)}>View record <Icon name="arrow" size={14}/></button></td></tr>)}</tbody></table></div> : <div className="admin-directory-empty"><span className="admin-directory-search-icon"><Icon name="search" size={22}/></span><strong>{busy ? 'Searching member records…' : query.trim() ? 'No matching members found' : 'Search the member directory'}</strong><span>{busy ? 'Please wait while we look for matching records.' : query.trim() ? 'Check the spelling or try another search term.' : 'Enter a name, email, phone number or membership ID above to get started.'}</span></div>}
         </section>
-        {selected && <section className="admin-table-card">
-          <div className="admin-table-heading"><div><h2>{selected.fullName}</h2><p className="admin-muted">{selected.membershipId} · {selected.plan?.name || 'Membership'}</p></div></div>
-          <form className="grid gap-3 md:grid-cols-2" onSubmit={saveMember}>
-            <input required value={edit.fullName} onChange={e => setEdit({...edit,fullName:e.target.value})} placeholder="Full name"/>
-            <input required type="email" value={edit.email} onChange={e => setEdit({...edit,email:e.target.value})} placeholder="Email"/>
-            <input required value={edit.phone} onChange={e => setEdit({...edit,phone:e.target.value})} placeholder="Phone"/>
-            <button className="admin-primary-button" disabled={busy}>Save contact details</button>
+        {selected && <section className="admin-table-card admin-record-editor">
+          <div className="admin-table-heading admin-record-heading"><div><p className="admin-eyebrow">MEMBER RECORD</p><h2>{selected.fullName}</h2><p className="admin-muted">{selected.membershipId} · {selected.plan?.name || 'Membership'}</p></div><StatusPill value={selected.status}/></div>
+          <form className="admin-advanced-form" onSubmit={saveMember}>
+            <div className="admin-form-section">
+              <div className="admin-form-section-heading"><span className="admin-form-step">01</span><div><h3>Contact information</h3><p>Update the member's current contact details.</p></div></div>
+              <div className="admin-form-grid">
+                <label className="admin-field"><span>Full name</span><input required maxLength={120} autoComplete="name" value={edit.fullName} onChange={e => setEdit({...edit,fullName:e.target.value})} /></label>
+                <label className="admin-field"><span>Email address</span><input required type="email" autoComplete="email" value={edit.email} onChange={e => setEdit({...edit,email:e.target.value})} /></label>
+                <label className="admin-field"><span>Phone number</span><input required type="tel" autoComplete="tel" value={edit.phone} onChange={e => setEdit({...edit,phone:e.target.value})} /></label>
+              </div>
+              <div className="admin-form-footer admin-record-save"><span>Only contact details can be edited by staff.</span><button className="admin-primary-button" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save contact details'}</button></div>
+            </div>
           </form>
-          <div className="mt-5 flex flex-wrap items-center gap-3"><select value={paymentMethod} onChange={e => setPaymentMethod(e.target.value)}><option value="cash">Cash received</option><option value="card">Card received at restaurant</option></select><button className="admin-secondary-button" disabled={busy} onClick={recordPayment}>Record payment</button><button className="admin-danger-button" disabled={busy || selected.status === 'deactivated'} onClick={deactivateMember}>Deactivate membership</button></div>
-          <p className="admin-footer-note">Staff cannot change plans or prices, manage staff accounts, confirm payments, activate memberships or view payment history.</p>
+          <div className="admin-form-section admin-record-operations">
+            <div className="admin-form-section-heading"><span className="admin-form-step">02</span><div><h3>Member operations</h3><p>Record an in-person payment or deactivate this membership.</p></div></div>
+            <div className="admin-operation-grid">
+              <div className="admin-field"><label htmlFor="staff-payment-method">Payment received</label><select id="staff-payment-method" value={paymentMethod} onChange={e => setPaymentMethod(e.target.value)}><option value="cash">Cash received</option><option value="card">Card received at restaurant</option></select><small>Payment remains pending until an administrator confirms it.</small></div>
+              <button className="admin-secondary-button" type="button" disabled={busy} onClick={recordPayment}>Record payment</button>
+              <button className="admin-danger-button" type="button" disabled={busy || selected.status === 'deactivated'} onClick={deactivateMember}>Deactivate membership</button>
+            </div>
+          </div>
+          <p className="admin-footer-note">Staff cannot change plans or prices, manage staff accounts, confirm payments, activate memberships or view payment history. Deactivation retains the member record and its history.</p>
         </section>}
       </div>
     </main>
