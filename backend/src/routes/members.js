@@ -11,6 +11,7 @@ const {
   getPublicMembershipPlans,
 } = require('../config/membershipPlans');
 const { addCalendarMonth } = require('../utils/dates');
+const { sendMembershipEmail, DEFAULT_CONTACT_EMAIL } = require('../services/membershipEmail');
 const {
   authenticateToken,
   requireRole,
@@ -194,7 +195,6 @@ router.post('/register', async (req, res) => {
     await members.insertOne(member);
 
     // Send both notifications independently. Email failures must never undo a saved registration.
-    const { sendMembershipEmail, DEFAULT_CONTACT_EMAIL } = require('../services/membershipEmail');
     const managementEmail = process.env.MEMBERSHIP_CONTACT_EMAIL || DEFAULT_CONTACT_EMAIL;
     const portalUrl = process.env.MEMBERSHIP_PORTAL_URL || 'https://american-sherpa.vercel.app/membership-portal';
 
