@@ -231,8 +231,7 @@ function StaffVerification({ token, user, onLogout }) {
   const [error, setError] = useState('');
   const [scanning, setScanning] = useState(false);
   const [cameraError, setCameraError] = useState('');
-  const videoRef = useRef(null);
-  const streamRef = useRef(null);
+  const scannerRef = useRef(null);
 
   async function verifyByEmail(event) {
     event.preventDefault();
@@ -262,56 +261,54 @@ function StaffVerification({ token, user, onLogout }) {
 
   useEffect(() => {
     if (!scanning) {
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach((track) => track.stop());
-        streamRef.current = null;
+      const currentScanner = scannerRef.current;
+      if (currentScanner?.isScanning) {
+        currentScanner.stop().then(() => currentScanner.clear()).catch(() => {});
       }
       return undefined;
     }
 
     let cancelled = false;
-    let frame = null;
-    let detector;
-    async function startCamera() {
-      try {
-        if (!('BarcodeDetector' in window)) {
-          throw new Error('QR scanning is not supported by this browser. Please use an up-to-date Chrome browser on a phone or tablet.');
-        }
-        if (!navigator.mediaDevices?.getUserMedia) {
-          throw new Error('Camera access is unavailable. Open this page over HTTPS on a supported device.');
-        }
-        detector = new window.BarcodeDetector({ formats: ['qr_code'] });
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'environment' } },
-          audio: false,
-        });
-        if (cancelled) {
-          stream.getTracks().forEach((track) => track.stop());
+    let scanner = null;
+    async function loadScannerLibrary() {
+      if (window.Html5Qrcode) return;
+      await new Promise((resolve, reject) => {
+        let script = document.querySelector('script[data-riptides-scanner-library]');
+        if (script) {
+          script.addEventListener('load', resolve, { once: true });
+          script.addEventListener('error', reject, { once: true });
           return;
         }
-        streamRef.current = stream;
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          await videoRef.current.play();
+        script = document.createElement('script');
+        script.src = 'https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js';
+        script.async = true;
+        script.dataset.riptidesScannerLibrary = 'true';
+        script.onload = resolve;
+        script.onerror = () => reject(new Error('The QR scanner could not load. Check your internet connection and try again.'));
+        document.head.appendChild(script);
+      });
+    }
+
+    async function startScanner() {
+      try {
+        if (!navigator.mediaDevices?.getUserMedia) {
+          throw new Error('Camera access is unavailable. Open the staff dashboard over HTTPS on a supported phone or tablet.');
         }
-        const scanFrame = async () => {
-          if (cancelled || !videoRef.current || videoRef.current.readyState < 2) {
-            if (!cancelled) frame = window.requestAnimationFrame(scanFrame);
-            return;
-          }
-          try {
-            const codes = await detector.detect(videoRef.current);
-            const value = codes.find((code) => code.rawValue)?.rawValue;
-            if (value) {
-              verifyQr(value);
-              return;
-            }
-          } catch {
-            // Keep scanning; a transient camera frame may not decode.
-          }
-          if (!cancelled) frame = window.requestAnimationFrame(scanFrame);
-        };
-        frame = window.requestAnimationFrame(scanFrame);
+        await loadScannerLibrary();
+        if (cancelled) return;
+        scanner = new window.Html5Qrcode('riptides-qr-reader');
+        scannerRef.current = scanner;
+        await scanner.start(
+          { facingMode: 'environment' },
+          { fps: 10, qrbox: { width: 240, height: 240 }, aspectRatio: 1 },
+          (decodedText) => {
+            if (cancelled) return;
+            cancelled = true;
+            scanner.stop().then(() => scanner.clear()).catch(() => {});
+            verifyQr(decodedText);
+          },
+          () => {}
+        );
       } catch (err) {
         if (!cancelled) {
           setCameraError(err.message || 'Unable to start the camera. Check camera permissions.');
@@ -319,13 +316,11 @@ function StaffVerification({ token, user, onLogout }) {
         }
       }
     }
-    startCamera();
+    startScanner();
     return () => {
       cancelled = true;
-      if (frame) window.cancelAnimationFrame(frame);
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach((track) => track.stop());
-        streamRef.current = null;
+      if (scanner?.isScanning) {
+        scanner.stop().then(() => scanner.clear()).catch(() => {});
       }
     };
   }, [scanning, verifyQr]);
@@ -346,7 +341,7 @@ function StaffVerification({ token, user, onLogout }) {
               <button className="admin-primary-button" type="button" onClick={() => { setMember(null); setError(''); setCameraError(''); setScanning(true); }}> <Icon name="search" /> Scan Member QR</button>
             ) : (
               <div className="mt-4 max-w-xl">
-                <video ref={videoRef} muted playsInline className="w-full rounded-2xl bg-black" aria-label="Camera preview for scanning membership QR code" />
+                <div id="riptides-qr-reader" className="w-full max-w-xl overflow-hidden rounded-2xl bg-black" aria-label="Camera preview for scanning membership QR code" />
                 <p className="mt-2 text-sm text-slate-600">Hold the QR code steady inside the camera view.</p>
                 <button type="button" className="admin-secondary-button mt-3" onClick={() => setScanning(false)}>Stop camera</button>
               </div>
