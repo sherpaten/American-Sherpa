@@ -30,7 +30,7 @@ async function sendMembershipEmail({ to, subject, html, text }) {
   }
 
   const sender = parseSender(config.from);
-  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(sender.email)) {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(sender.email)) {
     throw new Error('MEMBERSHIP_EMAIL_FROM must be a valid sender email address.');
   }
 
