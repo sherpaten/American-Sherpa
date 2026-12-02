@@ -136,3 +136,24 @@
 .admin-staff-row>div:last-child{display:flex;align-items:center;gap:8px}
 @media(max-width:1100px){.admin-stats-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:700px){.admin-heading-actions{width:100%;flex-wrap:wrap}.admin-verify-input-row{flex-direction:column}.admin-verify-details{grid-template-columns:1fr 1fr}.admin-staff-row{align-items:flex-start;flex-direction:column}.admin-staff-row>div:last-child{flex-wrap:wrap}}
+
+
+/* Staff member directory — refined search and results */
+.admin-staff-directory{margin-top:4px}
+.admin-directory-heading{align-items:center}
+.admin-directory-heading .admin-eyebrow{margin:0 0 6px;font-size:9px}
+.admin-directory-heading h2{font-size:17px;letter-spacing:-.02em}
+.admin-directory-count{display:inline-flex;align-items:center;padding:7px 11px;border:1px solid #dceced;border-radius:30px;background:#f1f9f9;color:#087b8c;font-size:10px;font-weight:800;white-space:nowrap}
+.admin-staff-search{display:flex;align-items:center;gap:10px;padding:18px 22px 8px}
+.admin-staff-search-box{flex:1;width:auto;min-height:46px;padding-left:13px;background:#fbfdfd}
+.admin-staff-search-box input{padding:12px 9px;font-size:12px}
+.admin-staff-search .admin-primary-button{min-height:44px;padding:11px 17px;white-space:nowrap}
+.admin-search-hint{margin:0;padding:0 22px 17px;color:#8a999e;font-size:10px}
+.admin-staff-results td:first-child{min-width:205px}
+.admin-staff-results td:first-child small{display:block;margin-top:3px;color:#9aa7ab;font-size:10px}
+.admin-result-action-heading{text-align:right!important}
+.admin-directory-empty{display:flex;min-height:190px;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:28px;text-align:center}
+.admin-directory-search-icon{display:grid;width:46px;height:46px;place-items:center;border-radius:14px;background:#edf7f7;color:#078296}
+.admin-directory-empty strong{margin-top:4px;color:#244653;font-size:13px}
+.admin-directory-empty>span:last-child{max-width:390px;color:#87969b;font-size:11px;line-height:1.6}
+@media(max-width:700px){.admin-staff-search{align-items:stretch;flex-wrap:wrap;padding:14px}.admin-staff-search-box{flex-basis:100%}.admin-staff-search .admin-primary-button{flex:1}.admin-search-hint{padding:0 14px 14px}.admin-directory-heading{align-items:flex-start}.admin-directory-count{margin-top:2px}}
