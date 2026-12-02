@@ -1,41 +1,47 @@
 # RipTides membership email setup
 
-The backend uses the Resend email API. It does not need the mailbox password for
-`riptides@americansherpatours.com`.
+The backend sends transactional membership emails through Brevo. The mailbox
+password for `riptides@americansherpatours.com` is not required.
 
 ## Render environment variables
 
-Add these variables to the American-Sherpa backend service:
+Configure these on the American-Sherpa backend service in Render:
 
 | Variable | Value |
 |---|---|
-| `RESEND_API_KEY` | API key created in the RipTides Resend account |
-| `MEMBERSHIP_EMAIL_FROM` | A sender identity verified in Resend, e.g. `RipTides Membership <membership@YOUR-VERIFIED-DOMAIN>` |
+| `BREVO_API_KEY` | The RipTides Brevo transactional email API key |
+| `MEMBERSHIP_EMAIL_FROM` | `RipTides Membership <membership@mail.americansherpatours.com>` after the sender domain is authenticated and the sender is approved in Brevo |
 | `MEMBERSHIP_CONTACT_EMAIL` | `riptides@americansherpatours.com` |
+| `MEMBERSHIP_PORTAL_URL` | `https://american-sherpa.vercel.app/membership-portal` |
 
-The sender address must belong to a domain verified in Resend. The temporary
-owner email is configured as the reply-to/contact address; it does not need to
-be used as the sending mailbox and its password must never be added to Render.
+Do not add the API key to GitHub, frontend environment variables, or email/WhatsApp
+messages. Store it only as a secret in the Render backend environment.
 
-## Configure Resend
+## Brevo sender authentication
 
-1. Create or sign in to the RipTides Resend account.
-2. Add the business sending domain in Resend.
-3. Publish the DNS records Resend provides at the domain's DNS host.
-4. Wait for Resend to show the domain as verified.
-5. Create an API key with permission to send emails.
-6. Add the three environment variables above in Render and save the changes.
+The intended sending domain is `mail.americansherpatours.com`, with the sender
+`membership@mail.americansherpatours.com`. The domain is not considered ready
+until the DNS records supplied by Brevo have been published at the authoritative
+DNS provider and Brevo reports the domain as authenticated. The sender address
+must also be approved in Brevo.
 
-Never commit the API key or put it in frontend/Vite environment variables.
-Keep it only in the backend Render environment.
+The DNS records must be completed during the agreed final DNS/handover phase.
+Do not change the existing website or business-email DNS records as part of this
+code change.
 
-## Current implementation boundary
+## Registration notification behavior
 
-`backend/src/services/membershipEmail.js` is the shared server-side delivery
-adapter. It sends through Resend and always uses the configurable contact
-address as `reply_to`.
+After a member record is successfully saved, the backend independently attempts:
 
-This adapter alone does not schedule reminders or expose customer cancellation.
-Those workflows must call this service after their authorization, scheduling,
-and audit-record logic is implemented. Do not treat email delivery as active
-until the backend has the Resend variables and the sending domain is verified.
+1. A confirmation email to the member. It includes the membership reference,
+   selected plan, pending-payment status, portal link, and the member's 4-digit
+   access code.
+2. A new-registration notification to `riptides@americansherpatours.com`.
+   It includes member contact details, plan, reference, and pending-payment
+   status, but never includes the member's access code.
+
+A temporary email delivery failure does not roll back a successful registration.
+The API response includes per-recipient `emailNotifications` delivery booleans,
+and failures are logged by the backend. Email delivery must not be described as
+live until the Brevo key is configured, sender authentication is complete, and
+both message types have been verified with a controlled test registration.
