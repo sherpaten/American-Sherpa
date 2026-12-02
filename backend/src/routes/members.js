@@ -243,13 +243,13 @@ router.get('/summary', authenticateToken, requireRole('admin'), async (req, res)
 });
 
 // ========================================
-// MEMBER LIST - ADMIN ONLY
+// MEMBER LIST - ADMIN AND STAFF
 // ========================================
 
 router.get(
   '/',
   authenticateToken,
-  requireRole('admin'),
+  requireRole('admin', 'staff'),
   async (req, res) => {
     try {
       const database = getDatabase();
@@ -285,7 +285,7 @@ router.get(
 
       const [items, total] = await Promise.all([
         members.find(filter)
-          .project({ payments: 0 })
+          .project({ payments: 0, accessCodeHash: 0 })
           .sort({ createdAt: -1 })
           .skip((page - 1) * limit)
           .limit(limit)
@@ -450,7 +450,7 @@ router.post(
 router.get(
   '/:memberId',
   authenticateToken,
-  requireRole('admin'),
+  requireRole('admin', 'staff'),
   async (req, res) => {
     try {
       if (!isValidObjectId(req.params.memberId)) {
@@ -470,6 +470,11 @@ router.get(
           success: false,
           message: 'Member not found.',
         });
+      }
+
+      if (req.user.role === 'staff') {
+        const { accessCodeHash, payments, ...staffSafeMember } = member;
+        return res.json({ success: true, member: { ...staffSafeMember, _id: member._id.toString() } });
       }
 
       const payments = member.payments || [];
@@ -546,7 +551,7 @@ router.post(
 router.post(
   '/:memberId/payments',
   authenticateToken,
-  requireRole('admin'),
+  requireRole('admin', 'staff'),
   async (req, res) => {
     try {
       if (!isValidObjectId(req.params.memberId)) {
@@ -558,10 +563,15 @@ router.post(
 
       const { method } = req.body || {};
 
-      if (!['cash', 'online'].includes(method)) {
+      const allowedMethods = req.user.role === 'staff'
+        ? ['cash', 'card']
+        : ['cash', 'card', 'online'];
+      if (!allowedMethods.includes(method)) {
         return res.status(400).json({
           success: false,
-          message: 'Payment method must be cash or online.',
+          message: req.user.role === 'staff'
+            ? 'Staff can record only cash or card payments received at the restaurant.'
+            : 'Payment method must be cash, card or online.',
         });
       }
 
@@ -1054,5 +1064,79 @@ router.post(
     }
   }
 );
+
+
+// ========================================
+// STAFF MEMBER MAINTENANCE
+// ========================================
+
+// Staff may update only operational contact details. Plan, price, payment,
+// access-code and subscription fields are deliberately not writable here.
+router.patch('/:memberId', authenticateToken, requireRole('admin', 'staff'), async (req, res) => {
+  try {
+    if (!isValidObjectId(req.params.memberId)) {
+      return res.status(400).json({ success: false, message: 'Invalid member ID.' });
+    }
+    const { fullName, email, phone } = req.body || {};
+    const updates = {};
+    if (fullName !== undefined) {
+      if (typeof fullName !== 'string' || !fullName.trim() || fullName.trim().length > 120) {
+        return res.status(400).json({ success: false, message: 'A valid member name is required.' });
+      }
+      updates.fullName = fullName.trim();
+    }
+    if (email !== undefined) {
+      if (typeof email !== 'string' || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email.trim())) {
+        return res.status(400).json({ success: false, message: 'A valid email address is required.' });
+      }
+      updates.email = email.trim().toLowerCase();
+    }
+    if (phone !== undefined) {
+      if (typeof phone !== 'string' || !phone.trim() || phone.trim().length > 40) {
+        return res.status(400).json({ success: false, message: 'A valid phone number is required.' });
+      }
+      updates.phone = phone.trim();
+    }
+    if (!Object.keys(updates).length) {
+      return res.status(400).json({ success: false, message: 'No editable member details were provided.' });
+    }
+    updates.updatedAt = new Date();
+    const result = await getDatabase().collection('members').updateOne(
+      { _id: new ObjectId(req.params.memberId) },
+      { $set: updates }
+    );
+    if (result.matchedCount !== 1) return res.status(404).json({ success: false, message: 'Member not found.' });
+    return res.json({ success: true, message: 'Member details updated.' });
+  } catch (error) {
+    if (error.code === 11000) return res.status(409).json({ success: false, message: 'That email address is already assigned to another member.' });
+    console.error('Member update error:', error);
+    return res.status(500).json({ success: false, message: 'Unable to update member details.' });
+  }
+});
+
+// Deactivate rather than delete: preserve the member and all payment history.
+router.post('/:memberId/deactivate', authenticateToken, requireRole('admin', 'staff'), async (req, res) => {
+  try {
+    if (!isValidObjectId(req.params.memberId)) {
+      return res.status(400).json({ success: false, message: 'Invalid member ID.' });
+    }
+    const now = new Date();
+    const result = await getDatabase().collection('members').updateOne(
+      { _id: new ObjectId(req.params.memberId), status: { $ne: 'deactivated' } },
+      { $set: {
+        status: 'deactivated',
+        'subscription.status': 'deactivated',
+        deactivatedAt: now,
+        deactivatedBy: req.user.id,
+        updatedAt: now,
+      } }
+    );
+    if (result.matchedCount !== 1) return res.status(404).json({ success: false, message: 'Member not found or already deactivated.' });
+    return res.json({ success: true, message: 'Membership deactivated. The member record and payment history have been retained.' });
+  } catch (error) {
+    console.error('Member deactivation error:', error);
+    return res.status(500).json({ success: false, message: 'Unable to deactivate membership.' });
+  }
+});
 
 module.exports = router;
