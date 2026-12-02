@@ -616,10 +616,18 @@ function StaffWorkspace({ token, user, onLogout }) {
             <button className="admin-primary-button" disabled={busy}>Register member</button>
           </form>
         </section>
-        <section className="admin-table-card">
-          <div className="admin-table-heading"><div><h2>Search members</h2><p className="admin-muted">Search by name, email, phone or membership ID.</p></div></div>
-          <form className="admin-search-form" onSubmit={searchMembers}><div className="admin-search-box"><Icon name="search" size={17}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search member records"/></div><button className="admin-primary-button" disabled={busy}>Search</button></form>
-          {members.length > 0 && <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Member</th><th>Membership ID</th><th>Plan</th><th>Status</th><th/></tr></thead><tbody>{members.map(m => <tr key={m._id}><td><strong>{m.fullName}</strong><span>{m.email}</span></td><td>{m.membershipId}</td><td>{m.plan?.name || '—'}</td><td><StatusPill value={m.status}/></td><td><button className="admin-view-button" onClick={() => openMember(m)}>Manage</button></td></tr>)}</tbody></table></div>}
+        <section className="admin-table-card admin-staff-directory">
+          <div className="admin-table-heading admin-directory-heading">
+            <div><p className="admin-eyebrow">MEMBER RECORDS</p><h2>Member directory</h2><p className="admin-muted">Find a member by name, email address, phone number or membership ID.</p></div>
+            {members.length > 0 && <span className="admin-directory-count">{members.length} result{members.length === 1 ? '' : 's'}</span>}
+          </div>
+          <form className="admin-staff-search" onSubmit={searchMembers}>
+            <div className="admin-search-box admin-staff-search-box"><Icon name="search" size={19}/><input aria-label="Search member records" value={query} onChange={e => setQuery(e.target.value)} placeholder="Enter name, email, phone or membership ID" /></div>
+            <button className="admin-primary-button" type="submit" disabled={busy || !query.trim()}><Icon name="search" size={16}/>{busy ? 'Searching…' : 'Search members'}</button>
+            {query && <button className="admin-secondary-button" type="button" disabled={busy} onClick={() => { setQuery(''); setMembers([]); setSelected(null); setError(''); setNotice(''); }}>Clear</button>}
+          </form>
+          <p className="admin-search-hint">Tip: You can search using a partial name, email, phone number or the full membership ID.</p>
+          {members.length > 0 ? <div className="admin-table-wrap"><table className="admin-table admin-staff-results"><thead><tr><th>Member</th><th>Membership ID</th><th>Membership plan</th><th>Current status</th><th className="admin-result-action-heading">Action</th></tr></thead><tbody>{members.map(m => <tr key={m._id}><td><strong>{m.fullName}</strong><span>{m.email}</span><small>{m.phone || 'Phone not provided'}</small></td><td className="admin-id-cell">{m.membershipId}</td><td>{m.plan?.name || '—'}</td><td><StatusPill value={m.status}/></td><td><button className="admin-view-button" onClick={() => openMember(m)}>View record <Icon name="arrow" size={14}/></button></td></tr>)}</tbody></table></div> : <div className="admin-directory-empty"><span className="admin-directory-search-icon"><Icon name="search" size={22}/></span><strong>{busy ? 'Searching member records…' : query.trim() ? 'No matching members found' : 'Search the member directory'}</strong><span>{busy ? 'Please wait while we look for matching records.' : query.trim() ? 'Check the spelling or try another search term.' : 'Enter a name, email, phone number or membership ID above to get started.'}</span></div>}
         </section>
         {selected && <section className="admin-table-card">
           <div className="admin-table-heading"><div><h2>{selected.fullName}</h2><p className="admin-muted">{selected.membershipId} · {selected.plan?.name || 'Membership'}</p></div></div>
