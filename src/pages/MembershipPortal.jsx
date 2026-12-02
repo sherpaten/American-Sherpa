@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000').replace(/\/$/, '');
 const TOKEN_KEY = 'riptides_member_token';
@@ -15,6 +15,63 @@ async function request(path, { token, ...options } = {}) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok || !data.success) throw new Error(data.message || 'Request failed.');
   return data;
+}
+
+function MemberQrCode({ value }) {
+  const containerRef = useRef(null);
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!value || !containerRef.current) return undefined;
+    let cancelled = false;
+    const renderCode = () => {
+      if (cancelled || !containerRef.current || !window.QRCode) return false;
+      containerRef.current.innerHTML = '';
+      new window.QRCode(containerRef.current, {
+        text: value,
+        width: 240,
+        height: 240,
+        colorDark: '#06283d',
+        colorLight: '#ffffff',
+        correctLevel: window.QRCode.CorrectLevel?.M || 0,
+      });
+      setReady(true);
+      return true;
+    };
+    if (renderCode()) return () => { cancelled = true; };
+    let script = document.querySelector('script[data-riptides-qr-library]');
+    if (!script) {
+      script = document.createElement('script');
+      script.src = 'https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js';
+      script.async = true;
+      script.dataset.riptidesQrLibrary = 'true';
+      document.head.appendChild(script);
+    }
+    const onLoad = () => { if (!renderCode()) setError('QR code could not be displayed. Please refresh and try again.'); };
+    const onError = () => setError('QR code library could not load. Check your internet connection and refresh.');
+    script.addEventListener('load', onLoad);
+    script.addEventListener('error', onError);
+    return () => {
+      cancelled = true;
+      script.removeEventListener('load', onLoad);
+      script.removeEventListener('error', onError);
+    };
+  }, [value]);
+
+  return (
+    <section className="mt-6 rounded-3xl border border-[#5ed7e5]/30 bg-[#06283d] p-6 text-center text-white">
+      <p className="text-xs font-black uppercase tracking-[0.18em] text-[#5ed7e5]">Your digital membership card</p>
+      <h3 className="mt-2 text-xl font-black">Show this QR code to RipTides staff</h3>
+      <p className="mt-2 text-sm text-white/70">Staff can scan it to check your current membership status.</p>
+      <div className="mx-auto mt-5 flex min-h-[272px] w-[272px] items-center justify-center rounded-2xl bg-white p-4">
+        <div ref={containerRef} aria-label="Your secure membership QR code" />
+        {!ready && !error && <span className="text-sm text-slate-500">Preparing your QR code…</span>}
+        {error && <span className="max-w-[220px] text-sm text-red-700">{error}</span>}
+      </div>
+      <p className="mt-4 text-xs text-white/60">This secure QR pass expires periodically. Sign in again if staff cannot scan it.</p>
+    </section>
+  );
 }
 
 function date(value) {
@@ -129,6 +186,7 @@ export default function MembershipPortal() {
               {notice && <p className="mt-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800" role="status">{notice}</p>}
               <button onClick={signOut} className="mt-6 text-sm font-bold text-slate-500 underline">Sign out</button>
             </section>
+            <MemberQrCode value={member.qrToken} />
             <section className="rounded-3xl bg-white p-6 shadow-lg sm:p-8">
               <h3 className="text-lg font-black">Payment history</h3>
               {member.payments?.length ? <div className="mt-4 divide-y divide-slate-100">{member.payments.map((payment, index) => <div key={index} className="flex flex-wrap justify-between gap-2 py-3 text-sm"><div><strong>{money(payment.amount, payment.currency)}</strong><p className="mt-1 text-xs text-slate-500">{payment.method} · {payment.purpose} · {date(payment.recordedAt)}</p></div><span className="font-bold capitalize">{String(payment.status).replaceAll('_', ' ')}</span></div>)}</div> : <p className="mt-3 text-sm text-slate-500">No payments recorded yet.</p>}
