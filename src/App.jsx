@@ -20,6 +20,7 @@ const Contact = lazy(() => import('./pages/Contact'));
 const Merchandise = lazy(() => import('./pages/Merchandise'));
 const Admin = lazy(() => import('./pages/Admin'));
 const MembershipPortal = lazy(() => import('./pages/MembershipPortal'));
+const Membership = lazy(() => import('./pages/Membership'));
 
 function PageFallback() {
   return (
@@ -51,7 +52,7 @@ function AppContent() {
   // Admin and member portal are standalone workspaces, not public-site pages.
   // Normalize case/trailing slashes so /Admin and /admin behave identically.
   const normalizedPath = location.pathname.replace(/\/+$/, '').toLowerCase() || '/';
-  const isStandaloneRoute = normalizedPath === '/admin' || normalizedPath === '/membership-portal';
+  const isStandaloneRoute = normalizedPath === '/admin';
 
   const openBooking = () => setIsBookingOpen(true);
   const closeBooking = () => setIsBookingOpen(false);
@@ -77,6 +78,7 @@ function AppContent() {
             <Route path="/contact" element={<Contact />} />
             <Route path="/merchandise" element={<Merchandise />} />
             <Route path="/admin" element={<Admin />} />
+            <Route path="/membership" element={<Membership />} />
             <Route path="/membership-portal" element={<MembershipPortal />} />
           </Routes>
         </Suspense>

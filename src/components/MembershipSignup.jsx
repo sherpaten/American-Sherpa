@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000').replace(/\/$/, '');
 
-export default function MembershipSignup() {
+export default function MembershipSignup({ openOnMount = false, showFloatingButton = true }) {
   const [isOpen, setIsOpen] = useState(false);
   const [plans, setPlans] = useState([]);
   const [selectedPlanId, setSelectedPlanId] = useState('');
@@ -11,6 +11,10 @@ export default function MembershipSignup() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(null);
+
+  useEffect(() => {
+    if (openOnMount) setIsOpen(true);
+  }, [openOnMount]);
 
   useEffect(() => {
     let active = true;
@@ -85,7 +89,7 @@ export default function MembershipSignup() {
 
   return (
     <>
-      <button
+      {showFloatingButton && <button
         type="button"
         onClick={() => { setError(''); setIsOpen(true); }}
         className="fixed bottom-5 right-5 z-40 inline-flex min-h-14 items-center gap-2 rounded-full bg-[#F4B321] px-6 py-4 text-sm font-black text-[#06283D] shadow-2xl shadow-black/25 transition hover:-translate-y-1 hover:bg-[#FFC94D] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#5ED7E5]"
@@ -94,7 +98,7 @@ export default function MembershipSignup() {
       >
         <span aria-hidden="true" className="text-lg">✦</span>
         Become a Member
-      </button>
+      </button>}
 
       {isOpen && (
         <div

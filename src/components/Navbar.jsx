@@ -262,6 +262,17 @@ export default function Navbar({ onBookTable }) {
               )}
             </Link>
 
+            <Link
+              to="/membership"
+              className={navLinkClass('/membership')}
+              aria-current={isActive('/membership') ? 'page' : undefined}
+            >
+              Membership
+              {isActive('/membership') && (
+                <span className="absolute bottom-0 left-0 h-0.5 w-full rounded-full bg-[#0093B2]" />
+              )}
+            </Link>
+
             {/* BOOK TABLE */}
             <button
               type="button"
@@ -347,6 +358,7 @@ export default function Navbar({ onBookTable }) {
               ['/events', 'Events'],
               ['/merchandise', 'Merchandise'],
               ['/contact', 'Contact'],
+              ['/membership', 'Membership'],
             ].map(([path, label]) => (
               <Link
                 key={path}
