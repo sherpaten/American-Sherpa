@@ -218,7 +218,7 @@ router.post('/register', async (req, res) => {
         '',
         'Thank you,',
         'RipTides Cocktails & Grill',
-      ].join('\\n'),
+      ].join('\n'),
     });
 
     const managementEmailResult = sendMembershipEmail({
@@ -239,7 +239,7 @@ router.post('/register', async (req, res) => {
         'The member access code is intentionally not included in this management notification.',
         '',
         'RipTides Membership Portal',
-      ].join('\\n'),
+      ].join('\n'),
     });
 
     const [memberEmailStatus, managementEmailStatus] = await Promise.allSettled([
