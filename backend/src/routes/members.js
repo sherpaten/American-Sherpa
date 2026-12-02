@@ -2,6 +2,8 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const crypto = require('node:crypto');
 const { ObjectId } = require('mongodb');
+const jwt = require('jsonwebtoken');
+const { getJwtSecret } = require('../utils/tokens');
 
 const { getDatabase } = require('../config/database');
 const {
@@ -368,6 +370,75 @@ router.get(
         success: false,
         message: 'Unable to verify membership.',
       });
+    }
+  }
+);
+
+// ========================================
+// VERIFY MEMBER QR CODE - STAFF AND ADMIN
+// ========================================
+
+router.post(
+  '/verify-qr',
+  authenticateToken,
+  requireRole('admin', 'staff'),
+  async (req, res) => {
+    try {
+      const qrToken = typeof req.body?.qrToken === 'string' ? req.body.qrToken.trim() : '';
+      if (!qrToken || qrToken.length > 4096) {
+        return res.status(400).json({ success: false, message: 'A valid membership QR code is required.' });
+      }
+
+      let payload;
+      try {
+        payload = jwt.verify(qrToken, getJwtSecret(), {
+          issuer: 'riptides-membership-api',
+          audience: 'riptides-membership-qr',
+        });
+      } catch {
+        return res.status(401).json({ success: false, message: 'This QR code is invalid or has expired. Ask the member to refresh their membership QR code.' });
+      }
+
+      if (payload.type !== 'membership_qr' || !ObjectId.isValid(payload.sub)) {
+        return res.status(401).json({ success: false, message: 'This QR code is not a valid RipTides membership pass.' });
+      }
+
+      const members = getDatabase().collection('members');
+      await syncMembershipStatuses(members);
+      const member = await members.findOne({ _id: new ObjectId(payload.sub) });
+      if (!member) {
+        return res.status(404).json({ success: false, message: 'Membership record not found.' });
+      }
+
+      const now = new Date();
+      const cancellationStillValid =
+        member.subscription?.status === 'cancellation_scheduled' &&
+        member.subscription?.cancellationEffectiveAt &&
+        new Date(member.subscription.cancellationEffectiveAt) > now;
+      const currentPeriodStillValid =
+        member.subscription?.currentPeriodEnd &&
+        new Date(member.subscription.currentPeriodEnd) > now;
+      const isActive =
+        (member.status === 'active' || cancellationStillValid) &&
+        (member.subscription?.status === 'active' || cancellationStillValid) &&
+        (currentPeriodStillValid || cancellationStillValid);
+
+      return res.json({
+        success: true,
+        member: {
+          membershipId: member.membershipId,
+          fullName: member.fullName,
+          plan: { name: member.plan?.name || 'Membership' },
+          status: isActive ? 'active' : (member.subscription?.status || member.status || 'unknown'),
+          isActive: Boolean(isActive),
+          paymentStatus: member.paymentStatus || 'pending',
+          currentPeriodEnd: member.subscription?.currentPeriodEnd || null,
+          cancellationEffectiveAt: member.subscription?.cancellationEffectiveAt || null,
+        },
+      });
+    } catch (error) {
+      console.error('Member QR verification error:', error);
+      return res.status(500).json({ success: false, message: 'Unable to verify this membership QR code.' });
     }
   }
 );

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import '../styles/admin.css';
 
@@ -229,8 +229,11 @@ function StaffVerification({ token, user, onLogout }) {
   const [member, setMember] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [scanning, setScanning] = useState(false);
+  const [cameraError, setCameraError] = useState('');
+  const scannerRef = useRef(null);
 
-  async function verify(event) {
+  async function verifyByEmail(event) {
     event.preventDefault();
     const identifier = email.trim().toLowerCase();
     if (!identifier) return;
@@ -242,6 +245,86 @@ function StaffVerification({ token, user, onLogout }) {
     finally { setBusy(false); }
   }
 
+  const verifyQr = useCallback(async (qrToken) => {
+    setScanning(false);
+    setBusy(true); setError(''); setMember(null); setCameraError('');
+    try {
+      const data = await apiRequest('/api/members/verify-qr', {
+        token,
+        method: 'POST',
+        body: JSON.stringify({ qrToken }),
+      });
+      setMember(data.member);
+    } catch (err) { setError(err.message); }
+    finally { setBusy(false); }
+  }, [token]);
+
+  useEffect(() => {
+    if (!scanning) {
+      const currentScanner = scannerRef.current;
+      if (currentScanner?.isScanning) {
+        currentScanner.stop().then(() => currentScanner.clear()).catch(() => {});
+      }
+      return undefined;
+    }
+
+    let cancelled = false;
+    let scanner = null;
+    async function loadScannerLibrary() {
+      if (window.Html5Qrcode) return;
+      await new Promise((resolve, reject) => {
+        let script = document.querySelector('script[data-riptides-scanner-library]');
+        if (script) {
+          script.addEventListener('load', resolve, { once: true });
+          script.addEventListener('error', reject, { once: true });
+          return;
+        }
+        script = document.createElement('script');
+        script.src = 'https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js';
+        script.async = true;
+        script.dataset.riptidesScannerLibrary = 'true';
+        script.onload = resolve;
+        script.onerror = () => reject(new Error('The QR scanner could not load. Check your internet connection and try again.'));
+        document.head.appendChild(script);
+      });
+    }
+
+    async function startScanner() {
+      try {
+        if (!navigator.mediaDevices?.getUserMedia) {
+          throw new Error('Camera access is unavailable. Open the staff dashboard over HTTPS on a supported phone or tablet.');
+        }
+        await loadScannerLibrary();
+        if (cancelled) return;
+        scanner = new window.Html5Qrcode('riptides-qr-reader');
+        scannerRef.current = scanner;
+        await scanner.start(
+          { facingMode: 'environment' },
+          { fps: 10, qrbox: { width: 240, height: 240 }, aspectRatio: 1 },
+          (decodedText) => {
+            if (cancelled) return;
+            cancelled = true;
+            scanner.stop().then(() => scanner.clear()).catch(() => {});
+            verifyQr(decodedText);
+          },
+          () => {}
+        );
+      } catch (err) {
+        if (!cancelled) {
+          setCameraError(err.message || 'Unable to start the camera. Check camera permissions.');
+          setScanning(false);
+        }
+      }
+    }
+    startScanner();
+    return () => {
+      cancelled = true;
+      if (scanner?.isScanning) {
+        scanner.stop().then(() => scanner.clear()).catch(() => {});
+      }
+    };
+  }, [scanning, verifyQr]);
+
   return (
     <div className="admin-app">
       <aside className="admin-sidebar">
@@ -251,22 +334,36 @@ function StaffVerification({ token, user, onLogout }) {
       <main className="admin-main">
         <header className="admin-topbar"><div><span className="admin-breadcrumb">Workspace /</span><strong>Membership verification</strong></div><span className="admin-role-tag"><Icon name="shield" size={14} /> Staff</span></header>
         <div className="admin-content">
-          <div className="admin-page-heading"><div><p className="admin-eyebrow">STAFF TOOL</p><h1>Verify membership</h1><p className="admin-muted">Enter the email address provided by the customer to check whether their membership is currently valid.</p></div></div>
+          <div className="admin-page-heading"><div><p className="admin-eyebrow">STAFF TOOL</p><h1>Verify membership</h1><p className="admin-muted">Scan the member's personal QR code with this device's camera to check their live membership status.</p></div></div>
           <section className="admin-table-card admin-verify-card">
-            <div className="admin-table-heading"><div><h2>Membership check</h2><p className="admin-muted">Staff can verify status only. Member contact details and payment records are not available.</p></div></div>
-            <form className="admin-verify-form" onSubmit={verify}>
-              <label htmlFor="staff-member-email">Email Address</label>
-              <div className="admin-verify-input-row"><input id="staff-member-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="Enter customer email address" autoComplete="email" required /><button className="admin-primary-button" disabled={busy}>{busy ? 'Checking…' : 'Verify membership'}</button></div>
-            </form>
-            {error && <p className="admin-alert admin-verify-result">{error}</p>}
+            <div className="admin-table-heading"><div><h2>Scan member QR code</h2><p className="admin-muted">Allow camera access, then point the rear camera at the member's QR code.</p></div></div>
+            {!scanning ? (
+              <button className="admin-primary-button" type="button" onClick={() => { setMember(null); setError(''); setCameraError(''); setScanning(true); }}> <Icon name="search" /> Scan Member QR</button>
+            ) : (
+              <div className="mt-4 max-w-xl">
+                <div id="riptides-qr-reader" className="w-full max-w-xl overflow-hidden rounded-2xl bg-black" aria-label="Camera preview for scanning membership QR code" />
+                <p className="mt-2 text-sm text-slate-600">Hold the QR code steady inside the camera view.</p>
+                <button type="button" className="admin-secondary-button mt-3" onClick={() => setScanning(false)}>Stop camera</button>
+              </div>
+            )}
+            {cameraError && <p className="admin-alert admin-verify-result">{cameraError}</p>}
+            <div className="mt-6 border-t border-slate-200 pt-5">
+              <h3 className="font-bold">Alternative: verify by email</h3>
+              <form className="admin-verify-form" onSubmit={verifyByEmail}>
+                <label htmlFor="staff-member-email">Member email address</label>
+                <div className="admin-verify-input-row"><input id="staff-member-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="Enter customer email address" autoComplete="email" required /><button className="admin-primary-button" disabled={busy}>{busy ? 'Checking…' : 'Verify by email'}</button></div>
+              </form>
+            </div>
+            {error && <p className="admin-alert admin-verify-result" role="alert">{error}</p>}
             {member && <div className={member.isActive ? 'admin-verify-result admin-verify-active' : 'admin-verify-result admin-verify-inactive'}>
               <div className="admin-verify-result-head"><strong>{member.isActive ? 'Membership is active' : 'Membership is not active'}</strong><StatusPill value={member.status} /></div>
-              <div className="admin-verify-details"><div><span>Member</span><strong>{member.fullName}</strong></div><div><span>Email Address</span><strong>{member.email}</strong></div><div><span>Plan</span><strong>{member.plan?.name || '—'}</strong></div><div><span>Valid through</span><strong>{formatDate(member.currentPeriodEnd)}</strong></div>
+              <div className="admin-verify-details"><div><span>Member</span><strong>{member.fullName}</strong></div><div><span>Membership ID</span><strong>{member.membershipId || '—'}</strong></div><div><span>Plan</span><strong>{member.plan?.name || '—'}</strong></div><div><span>Payment status</span><strong>{member.paymentStatus || '—'}</strong></div><div><span>Valid through</span><strong>{formatDate(member.currentPeriodEnd)}</strong></div>
               {member.cancellationEffectiveAt && <div><span>Cancellation effective</span><strong>{formatDate(member.cancellationEffectiveAt)}</strong></div>}</div>
-              <p>{member.isActive ? 'This membership is currently valid. The customer may use the membership benefits.' : 'Do not apply membership benefits until an administrator confirms the account status.'}</p>
+              <p>{member.isActive ? 'This membership is currently valid. The customer may use the membership benefits.' : 'Do not apply membership benefits until payment and membership status are confirmed.'}</p>
+              <button type="button" className="admin-secondary-button mt-3" onClick={() => { setMember(null); setError(''); }}>Scan another member</button>
             </div>}
           </section>
-          <p className="admin-footer-note"><Icon name="shield" size={14} /> Staff access is limited to membership verification. No member directory, contact information, payments or account controls.</p>
+          <p className="admin-footer-note"><Icon name="shield" size={14} /> QR verification checks the live member record. Staff can verify status only; member account and payment controls remain restricted.</p>
         </div>
       </main>
     </div>
