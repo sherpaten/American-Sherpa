@@ -73,7 +73,14 @@ async function requireMember(req, res, next) {
 }
 
 function safeMember(member) {
+  const qrToken = jwt.sign({ type: 'membership_qr' }, getJwtSecret(), {
+    subject: member._id.toString(),
+    expiresIn: '30d',
+    issuer: 'riptides-membership-api',
+    audience: 'riptides-membership-qr',
+  });
   return {
+    qrToken,
     membershipId: member.membershipId,
     fullName: member.fullName,
     email: member.email,
