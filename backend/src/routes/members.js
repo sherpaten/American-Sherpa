@@ -211,7 +211,7 @@ router.post('/register', async (req, res) => {
         `Your 4-digit access code: ${accessCode}`,
         '',
         'You can sign in to your membership portal at:',
-        'https://members.riptidescocktailsandgrills.com',
+        'https://american-sherpa.vercel.app/membership-portal',
         '',
         'Your membership will be activated after payment has been received and confirmed by RipTides.',
         'Please keep your access code private.',
