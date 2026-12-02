@@ -29,6 +29,25 @@ be used as the sending mailbox and its password must never be added to Render.
 Never commit the API key or put it in frontend/Vite environment variables.
 Keep it only in the backend Render environment.
 
+## New member registration notifications
+
+After a new member record is successfully saved, the backend sends two separate
+emails through the shared Resend adapter:
+
+- A registration confirmation to the member, including their membership
+  reference, selected plan, pending-payment status, portal URL, and 4-digit
+  access code.
+- A new-registration notification to `MEMBERSHIP_CONTACT_EMAIL` (default:
+  `riptides@americansherpatours.com`) with the member's contact details,
+  membership reference, selected plan, price, and registration timestamp.
+
+The management notification deliberately does not include the member's access
+code. Email delivery is attempted independently for each recipient. A provider
+failure is logged and returned as an email-notification status in the
+registration response; it does not undo a member record that has already been
+created. Configure and verify the Resend sender domain before relying on these
+notifications in production.
+
 ## Current implementation boundary
 
 `backend/src/services/membershipEmail.js` is the shared server-side delivery
