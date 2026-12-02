@@ -193,9 +193,78 @@ router.post('/register', async (req, res) => {
 
     await members.insertOne(member);
 
+    // Send both notifications independently. Email failures must never undo a saved registration.
+    const { sendMembershipEmail, DEFAULT_CONTACT_EMAIL } = require('../services/membershipEmail');
+    const managementEmail = process.env.MEMBERSHIP_CONTACT_EMAIL || DEFAULT_CONTACT_EMAIL;
+    const portalUrl = process.env.MEMBERSHIP_PORTAL_URL || 'https://american-sherpa.vercel.app/membership-portal';
+
+    const memberEmailPromise = sendMembershipEmail({
+      to: member.email,
+      subject: 'Your RipTides membership registration confirmation',
+      text: [
+        `Hello ${member.fullName},`,
+        '',
+        'Your RipTides Cocktails & Grill membership registration was received successfully.',
+        '',
+        `Membership reference: ${member.membershipId}`,
+        `Membership plan: ${member.plan.name}`,
+        `Membership price: ${member.plan.currency || 'USD'} ${member.plan.monthlyPrice} per month`,
+        'Membership status: Pending payment',
+        '',
+        `Your 4-digit access code: ${accessCode}`,
+        '',
+        'Sign in to your membership portal:',
+        portalUrl,
+        '',
+        'Your membership will be activated after payment has been received and confirmed by RipTides.',
+        'Please keep your access code private.',
+        '',
+        'Thank you,',
+        'RipTides Cocktails & Grill',
+      ].join('\\n'),
+    });
+
+    const managementEmailPromise = sendMembershipEmail({
+      to: managementEmail,
+      subject: `New RipTides membership registration: ${member.fullName}`,
+      text: [
+        'A new member has successfully submitted a registration.',
+        '',
+        `Name: ${member.fullName}`,
+        `Email: ${member.email}`,
+        `Phone: ${member.phone}`,
+        `Membership reference: ${member.membershipId}`,
+        `Membership plan: ${member.plan.name}`,
+        `Membership price: ${member.plan.currency || 'USD'} ${member.plan.monthlyPrice} per month`,
+        'Membership status: Pending payment',
+        `Registration date: ${now.toISOString()}`,
+        '',
+        'The member access code is intentionally excluded from this management notification.',
+        '',
+        'RipTides Membership Portal',
+      ].join('\\n'),
+    });
+
+    const [memberEmailStatus, managementEmailStatus] = await Promise.allSettled([
+      memberEmailPromise,
+      managementEmailPromise,
+    ]);
+    const emailNotifications = {
+      member: memberEmailStatus.status === 'fulfilled',
+      management: managementEmailStatus.status === 'fulfilled',
+    };
+
+    if (!emailNotifications.member) {
+      console.error('New member confirmation email failed:', memberEmailStatus.reason?.message || 'Unknown email error');
+    }
+    if (!emailNotifications.management) {
+      console.error('New member management notification failed:', managementEmailStatus.reason?.message || 'Unknown email error');
+    }
+
     return res.status(201).json({
       success: true,
       message: 'Membership registration submitted. Payment confirmation is required before activation.',
+      emailNotifications,
       member: {
         membershipId: member.membershipId,
         fullName: member.fullName,
