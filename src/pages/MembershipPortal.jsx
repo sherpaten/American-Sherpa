@@ -17,7 +17,7 @@ async function request(path, { token, ...options } = {}) {
   return data;
 }
 
-function MemberQrCode({ value }) {
+function MemberQrCode({ value, memberId }) {
   const containerRef = useRef(null);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
@@ -59,6 +59,23 @@ function MemberQrCode({ value }) {
     };
   }, [value]);
 
+  function downloadQrCode() {
+    if (!containerRef.current || !ready) return;
+    const canvas = containerRef.current.querySelector('canvas');
+    const image = containerRef.current.querySelector('img');
+    const dataUrl = canvas?.toDataURL('image/png') || image?.src;
+    if (!dataUrl || !dataUrl.startsWith('data:image/')) {
+      setError('Your QR image is not ready to download. Please refresh and try again.');
+      return;
+    }
+    const link = document.createElement('a');
+    link.href = dataUrl;
+    link.download = `riptides-membership-${memberId || 'qr'}.png`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  }
+
   return (
     <section className="mt-6 rounded-3xl border border-[#5ed7e5]/30 bg-[#06283d] p-6 text-center text-white">
       <p className="text-xs font-black uppercase tracking-[0.18em] text-[#5ed7e5]">Your digital membership card</p>
@@ -69,7 +86,8 @@ function MemberQrCode({ value }) {
         {!ready && !error && <span className="text-sm text-slate-500">Preparing your QR code…</span>}
         {error && <span className="max-w-[220px] text-sm text-red-700">{error}</span>}
       </div>
-      <p className="mt-4 text-xs text-white/60">This secure QR pass expires periodically. Sign in again if staff cannot scan it.</p>
+      <button type="button" onClick={downloadQrCode} disabled={!ready || Boolean(error)} className="mt-5 w-full rounded-full bg-[#f4b321] px-6 py-3 font-black text-[#06283d] disabled:cursor-not-allowed disabled:opacity-50">Download membership QR</button>
+      <p className="mt-3 text-xs text-white/60">Save this image to your phone and show it to staff. Your membership status is checked live whenever it is scanned.</p>
     </section>
   );
 }
@@ -186,7 +204,7 @@ export default function MembershipPortal() {
               {notice && <p className="mt-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800" role="status">{notice}</p>}
               <button onClick={signOut} className="mt-6 text-sm font-bold text-slate-500 underline">Sign out</button>
             </section>
-            <MemberQrCode value={member.qrToken} />
+            <MemberQrCode value={member.qrToken} memberId={member.membershipId} />
             <section className="rounded-3xl bg-white p-6 shadow-lg sm:p-8">
               <h3 className="text-lg font-black">Payment history</h3>
               {member.payments?.length ? <div className="mt-4 divide-y divide-slate-100">{member.payments.map((payment, index) => <div key={index} className="flex flex-wrap justify-between gap-2 py-3 text-sm"><div><strong>{money(payment.amount, payment.currency)}</strong><p className="mt-1 text-xs text-slate-500">{payment.method} · {payment.purpose} · {date(payment.recordedAt)}</p></div><span className="font-bold capitalize">{String(payment.status).replaceAll('_', ' ')}</span></div>)}</div> : <p className="mt-3 text-sm text-slate-500">No payments recorded yet.</p>}

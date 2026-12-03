@@ -75,7 +75,9 @@ async function requireMember(req, res, next) {
 function safeMember(member) {
   const qrToken = jwt.sign({ type: 'membership_qr' }, getJwtSecret(), {
     subject: member._id.toString(),
-    expiresIn: '30d',
+    // QR passes are intended to be saved to a phone or printed. They remain
+    // cryptographically verifiable; staff verification always checks live
+    // membership status in the database before granting benefits.
     issuer: 'riptides-membership-api',
     audience: 'riptides-membership-qr',
   });
