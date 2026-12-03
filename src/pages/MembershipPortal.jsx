@@ -17,7 +17,7 @@ async function request(path, { token, ...options } = {}) {
   return data;
 }
 
-function MemberQrCode({ value, memberId }) {
+function MemberQrCode({ value, memberId, memberName, planName }) {
   const containerRef = useRef(null);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
@@ -61,19 +61,90 @@ function MemberQrCode({ value, memberId }) {
 
   function downloadQrCode() {
     if (!containerRef.current || !ready) return;
-    const canvas = containerRef.current.querySelector('canvas');
-    const image = containerRef.current.querySelector('img');
-    const dataUrl = canvas?.toDataURL('image/png') || image?.src;
-    if (!dataUrl || !dataUrl.startsWith('data:image/')) {
+    const qrCanvas = containerRef.current.querySelector('canvas');
+    const qrImage = containerRef.current.querySelector('img');
+    if (!qrCanvas && !qrImage) {
       setError('Your QR image is not ready to download. Please refresh and try again.');
       return;
     }
-    const link = document.createElement('a');
-    link.href = dataUrl;
-    link.download = `riptides-membership-${memberId || 'qr'}.png`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
+
+    const card = document.createElement('canvas');
+    card.width = 1200;
+    card.height = 1500;
+    const context = card.getContext('2d');
+    if (!context) {
+      setError('Your membership card could not be created. Please try again.');
+      return;
+    }
+
+    // Create a gallery-ready membership card with the restaurant name,
+    // member details and the same secure QR code used by staff verification.
+    context.fillStyle = '#f7f4ec';
+    context.fillRect(0, 0, card.width, card.height);
+    context.fillStyle = '#06283d';
+    context.fillRect(0, 0, card.width, 430);
+    context.fillStyle = '#5ed7e5';
+    context.fillRect(0, 420, card.width, 10);
+    context.textAlign = 'center';
+    context.fillStyle = '#5ed7e5';
+    context.font = 'bold 30px Arial, sans-serif';
+    context.fillText('RIPTIDES COCKTAILS & GRILL', 600, 105);
+    context.fillStyle = '#ffffff';
+    context.font = 'bold 64px Arial, sans-serif';
+    context.fillText('MEMBERSHIP CARD', 600, 205);
+    context.fillStyle = '#d9e6eb';
+    context.font = '30px Arial, sans-serif';
+    context.fillText('Your digital member identification', 600, 275);
+
+    context.fillStyle = '#06283d';
+    context.font = 'bold 48px Arial, sans-serif';
+    context.fillText(String(memberName || 'RipTides Member').slice(0, 30), 600, 535);
+    context.fillStyle = '#007d91';
+    context.font = 'bold 30px Arial, sans-serif';
+    context.fillText(String(planName || 'Membership').slice(0, 42), 600, 600);
+    context.fillStyle = '#52616b';
+    context.font = '26px Arial, sans-serif';
+    context.fillText('MEMBERSHIP REFERENCE', 600, 690);
+    context.fillStyle = '#06283d';
+    context.font = 'bold 38px Arial, sans-serif';
+    context.fillText(String(memberId || '').slice(0, 32), 600, 745);
+
+    const qrSize = 430;
+    const qrX = (card.width - qrSize) / 2;
+    const qrY = 815;
+    context.fillStyle = '#ffffff';
+    context.fillRect(qrX - 28, qrY - 28, qrSize + 56, qrSize + 56);
+    if (qrCanvas) {
+      context.drawImage(qrCanvas, qrX, qrY, qrSize, qrSize);
+    } else {
+      const drawImage = () => {
+        context.drawImage(qrImage, qrX, qrY, qrSize, qrSize);
+        finishCard();
+      };
+      if (qrImage.complete && qrImage.naturalWidth) drawImage();
+      else {
+        qrImage.onload = drawImage;
+        qrImage.onerror = () => setError('Your QR image could not be loaded. Please refresh and try again.');
+        return;
+      }
+      return;
+    }
+    finishCard();
+
+    function finishCard() {
+      context.fillStyle = '#52616b';
+      context.font = '25px Arial, sans-serif';
+      context.textAlign = 'center';
+      context.fillText('Present this QR code to RipTides staff', 600, 1375);
+      context.font = '21px Arial, sans-serif';
+      context.fillText('Membership status is checked live when scanned', 600, 1420);
+      const link = document.createElement('a');
+      link.href = card.toDataURL('image/png');
+      link.download = `riptides-membership-card-${memberId || 'member'}.png`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    }
   }
 
   return (
@@ -86,8 +157,8 @@ function MemberQrCode({ value, memberId }) {
         {!ready && !error && <span className="text-sm text-slate-500">Preparing your QR code…</span>}
         {error && <span className="max-w-[220px] text-sm text-red-700">{error}</span>}
       </div>
-      <button type="button" onClick={downloadQrCode} disabled={!ready || Boolean(error)} className="mt-5 w-full rounded-full bg-[#f4b321] px-6 py-3 font-black text-[#06283d] disabled:cursor-not-allowed disabled:opacity-50">Download membership QR</button>
-      <p className="mt-3 text-xs text-white/60">Save this image to your phone and show it to staff. Your membership status is checked live whenever it is scanned.</p>
+      <button type="button" onClick={downloadQrCode} disabled={!ready || Boolean(error)} className="mt-5 w-full rounded-full bg-[#f4b321] px-6 py-3 font-black text-[#06283d] disabled:cursor-not-allowed disabled:opacity-50">Download membership card</button>
+      <p className="mt-3 text-xs text-white/60">Save this branded membership card to your phone gallery and show it to staff. Your membership status is checked live whenever it is scanned.</p>
     </section>
   );
 }
@@ -204,7 +275,7 @@ export default function MembershipPortal() {
               {notice && <p className="mt-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800" role="status">{notice}</p>}
               <button onClick={signOut} className="mt-6 text-sm font-bold text-slate-500 underline">Sign out</button>
             </section>
-            <MemberQrCode value={member.qrToken} memberId={member.membershipId} />
+            <MemberQrCode value={member.qrToken} memberId={member.membershipId} memberName={member.fullName} planName={member.plan?.name} />
             <section className="rounded-3xl bg-white p-6 shadow-lg sm:p-8">
               <h3 className="text-lg font-black">Payment history</h3>
               {member.payments?.length ? <div className="mt-4 divide-y divide-slate-100">{member.payments.map((payment, index) => <div key={index} className="flex flex-wrap justify-between gap-2 py-3 text-sm"><div><strong>{money(payment.amount, payment.currency)}</strong><p className="mt-1 text-xs text-slate-500">{payment.method} · {payment.purpose} · {date(payment.recordedAt)}</p></div><span className="font-bold capitalize">{String(payment.status).replaceAll('_', ' ')}</span></div>)}</div> : <p className="mt-3 text-sm text-slate-500">No payments recorded yet.</p>}
