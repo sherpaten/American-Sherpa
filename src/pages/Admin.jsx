@@ -224,7 +224,7 @@ function StaffDialog({ token, onClose }) {
   ), document.body);
 }
 
-function StaffVerification({ token, user, onLogout }) {
+function StaffVerification({ token, user, onLogout, onBack }) {
   const [email, setEmail] = useState('');
   const [member, setMember] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -332,7 +332,7 @@ function StaffVerification({ token, user, onLogout }) {
         <div className="admin-sidebar-bottom"><div className="admin-user-avatar">{(user.name || 'S').slice(0, 1).toUpperCase()}</div><div className="admin-user-meta"><strong>{user.name}</strong><span>Staff</span></div><button className="admin-icon-button admin-logout" onClick={onLogout} title="Sign out" aria-label="Sign out"><Icon name="logout" /></button></div>
       </aside>
       <main className="admin-main">
-        <header className="admin-topbar"><div><span className="admin-breadcrumb">Workspace /</span><strong>Membership verification</strong></div><span className="admin-role-tag"><Icon name="shield" size={14} /> Staff</span></header>
+        <header className="admin-topbar"><div><span className="admin-breadcrumb">Workspace /</span><strong>Membership verification</strong></div><div className="admin-top-actions"><button type="button" className="admin-secondary-button" onClick={onBack}>Back to member operations</button><span className="admin-role-tag"><Icon name="shield" size={14} /> Staff</span></div></header>
         <div className="admin-content">
           <div className="admin-page-heading"><div><p className="admin-eyebrow">STAFF TOOL</p><h1>Verify membership</h1><p className="admin-muted">Scan the member's personal QR code with this device's camera to check their live membership status.</p></div></div>
           <section className="admin-table-card admin-verify-card">
@@ -512,6 +512,7 @@ function Dashboard({ token, user, onLogout }) {
 
 
 function StaffWorkspace({ token, user, onLogout }) {
+  const [showQrScanner, setShowQrScanner] = useState(false);
   const [query, setQuery] = useState('');
   const [members, setMembers] = useState([]);
   const [selected, setSelected] = useState(null);
@@ -595,13 +596,15 @@ function StaffWorkspace({ token, user, onLogout }) {
     finally { setBusy(false); }
   }
 
+  if (showQrScanner) return <StaffVerification token={token} user={user} onLogout={onLogout} onBack={() => setShowQrScanner(false)} />;
+
   return <div className="admin-app">
     <aside className="admin-sidebar">
       <a className="admin-sidebar-brand" href="/admin"><span className="admin-brand-mark"><Icon name="wave" size={25} /></span><span>RIPTIDES<small>STAFF WORKSPACE</small></span></a>
       <div className="admin-sidebar-bottom"><div className="admin-user-avatar">{(user.name || 'S').slice(0, 1).toUpperCase()}</div><div className="admin-user-meta"><strong>{user.name}</strong><span>Staff</span></div><button className="admin-icon-button admin-logout" onClick={onLogout} title="Sign out"><Icon name="logout" /></button></div>
     </aside>
     <main className="admin-main">
-      <header className="admin-topbar"><div><span className="admin-breadcrumb">Workspace /</span><strong>Member operations</strong></div><span className="admin-role-tag"><Icon name="shield" size={14} /> Staff</span></header>
+      <header className="admin-topbar"><div><span className="admin-breadcrumb">Workspace /</span><strong>Member operations</strong></div><div className="admin-top-actions"><button type="button" className="admin-primary-button" onClick={() => setShowQrScanner(true)}><Icon name="search" size={16} /> Scan member QR</button><span className="admin-role-tag"><Icon name="shield" size={14} /> Staff</span></div></header>
       <div className="admin-content">
         <div className="admin-page-heading"><div><p className="admin-eyebrow">STAFF WORKSPACE</p><h1>Member operations</h1><p className="admin-muted">Register members, find records, update contact details, record in-person payments and deactivate memberships.</p></div></div>
         {error && <p className="admin-alert" role="alert">{error}</p>}
