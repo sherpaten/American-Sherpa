@@ -241,6 +241,20 @@ export default function Footer({ onBookTable }) {
                 Contact Us
               </Link>
 
+              <Link
+                to="/membership"
+                className="text-white/70 transition-colors hover:text-[#5ED7E5]"
+              >
+                Membership
+              </Link>
+
+              <Link
+                to="/membership-portal"
+                className="text-white/70 transition-colors hover:text-[#5ED7E5]"
+              >
+                Member Sign In
+              </Link>
+
               <a
                 href="https://order.toasttab.com/online/riptides-cocktail-and-grill-168-east-montauk-highway"
                 target="_blank"
