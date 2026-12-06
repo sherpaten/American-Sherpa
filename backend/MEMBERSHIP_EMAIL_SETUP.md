@@ -1,47 +1,66 @@
-# RipTides membership email setup
+# RipTides membership email — client configuration and handover
 
-The backend sends transactional membership emails through Brevo. The mailbox
-password for `riptides@americansherpatours.com` is not required.
+The membership backend uses the Brevo transactional email API. It does **not** need the password for the recipient mailbox. The receiving team should configure a Brevo account/API key controlled by RipTides, or receive access to an existing RipTides-owned Brevo account through Brevo's own user-management process.
 
-## Render environment variables
+## What is included
 
-Configure these on the American-Sherpa backend service in Render:
+The backend email integration supports:
+- New-member registration confirmation.
+- New-registration notification to the configured management inbox.
+- Membership ID recovery verification code.
+- Member cancellation confirmation and management notification.
 
-| Variable | Value |
-|---|---|
-| `BREVO_API_KEY` | The RipTides Brevo transactional email API key |
-| `MEMBERSHIP_EMAIL_FROM` | `RipTides Membership <membership@mail.americansherpatours.com>` after the sender domain is authenticated and the sender is approved in Brevo |
-| `MEMBERSHIP_CONTACT_EMAIL` | `riptides@americansherpatours.com` |
-| `MEMBERSHIP_PORTAL_URL` | `https://american-sherpa.vercel.app/membership-portal` |
+Email delivery is not considered production-ready until the Brevo key, sender identity and DNS authentication are configured and the test messages below are received.
 
-Do not add the API key to GitHub, frontend environment variables, or email/WhatsApp
-messages. Store it only as a secret in the Render backend environment.
+## Backend environment variables
 
-## Brevo sender authentication
+Configure these in the backend hosting provider's secret/environment settings (Render for the current deployment). Do not put secrets in GitHub, frontend variables, source code, screenshots or ordinary email/WhatsApp messages.
 
-The intended sending domain is `mail.americansherpatours.com`, with the sender
-`membership@mail.americansherpatours.com`. The domain is not considered ready
-until the DNS records supplied by Brevo have been published at the authoritative
-DNS provider and Brevo reports the domain as authenticated. The sender address
-must also be approved in Brevo.
+| Variable | Required | Purpose / example |
+|---|---|---|
+| `BREVO_API_KEY` | Yes | Private transactional API key created in the RipTides-controlled Brevo account |
+| `MEMBERSHIP_EMAIL_FROM` | Yes | Approved sender, e.g. `RipTides Membership <membership@mail.americansherpatours.com>` after Brevo authenticates the sending domain and approves the sender |
+| `MEMBERSHIP_CONTACT_EMAIL` | Recommended | Inbox for registration notifications; currently intended as `riptides@americansherpatours.com` |
+| `MEMBERSHIP_PORTAL_URL` | Yes for correct links | Final public member-portal URL after integration; current preview is `https://american-sherpa.vercel.app/membership-portal` |
+| `FRONTEND_URL` | Yes | Exact allowed frontend origin |
+| `CORS_ORIGINS` | Optional | Additional comma-separated allowed origins, if required |
 
-The DNS records must be completed during the agreed final DNS/handover phase.
-Do not change the existing website or business-email DNS records as part of this
-code change.
+The actual API key value must be created and supplied by the RipTides account owner. Never copy the current operator's private key into this guide or the repository. If the current Brevo account is Creto-controlled rather than RipTides-controlled, create a separate RipTides account/key or agree an explicit account-access transfer; do not assume the account itself is being transferred.
 
-## Registration notification behavior
+## Brevo sender-domain authentication
 
-After a member record is successfully saved, the backend independently attempts:
+Intended sender identity:
+- Sending domain: `mail.americansherpatours.com`
+- Sender address: `membership@mail.americansherpatours.com`
 
-1. A confirmation email to the member. It includes the membership reference,
-   selected plan, pending-payment status, portal link, and the member's 4-digit
-   access code.
-2. A new-registration notification to `riptides@americansherpatours.com`.
-   It includes member contact details, plan, reference, and pending-payment
-   status, but never includes the member's access code.
+The receiving team must sign in to the RipTides-controlled Brevo account, add/authenticate the sending domain, and copy the exact DNS records Brevo provides. Publish those records at the authoritative DNS provider only after the domain/DNS owner approves the change. Do not replace or delete existing website, MX, SPF, DKIM, DMARC or business-email records. Coordinate SPF changes carefully: a domain should have one valid SPF policy, with all authorized senders combined according to the DNS provider's instructions.
 
-A temporary email delivery failure does not roll back a successful registration.
-The API response includes per-recipient `emailNotifications` delivery booleans,
-and failures are logged by the backend. Email delivery must not be described as
-live until the Brevo key is configured, sender authentication is complete, and
-both message types have been verified with a controlled test registration.
+Brevo must show the domain as authenticated and the sender address as approved before the backend is configured to send from it. DNS propagation and Brevo verification may take time. Do not claim the mail integration is live based only on the presence of an API key.
+
+## Test procedure
+
+After configuring the backend environment and deploying:
+1. Confirm the backend health endpoint responds over HTTPS.
+2. Register a controlled test member using an email address the team can access.
+3. Confirm the member receives the registration email, including the correct portal URL and membership reference.
+4. Confirm the configured management inbox receives the new-registration notification.
+5. Confirm the management notification does not disclose the member's 4-digit access code.
+6. Request membership ID recovery and verify the one-time code arrives and can be used once.
+7. Submit a controlled cancellation request on a test account and verify the expected member/management notifications.
+8. Check backend logs for delivery errors and remove test data according to the agreed retention policy.
+
+The registration endpoint can successfully create a member even if a notification email fails. Check its `emailNotifications` result and server logs; do not treat registration success alone as proof of email delivery.
+
+## Handover of access
+
+Preferred method:
+1. RipTides creates/owns the Brevo account and adds the appropriate staff/developer users.
+2. A RipTides administrator creates a dedicated transactional API key.
+3. The key is entered directly into the production backend's secret manager by an authorized operator.
+4. Creto's temporary access is removed when the handover/support period ends, if applicable.
+
+If an existing Brevo account must be transferred, use Brevo's official account/user access process. Do not send passwords or API keys in this repository. Rotate/revoke any temporary keys after the receiving team confirms delivery.
+
+## Current status
+
+The source integration exists, but sender-domain authentication, final sender approval, production portal URL and controlled end-to-end delivery tests must be confirmed by the receiving team. The DNS setup is intentionally a handover task; this code/documentation change does not alter DNS.

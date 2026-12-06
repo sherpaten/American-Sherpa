@@ -1,46 +1,71 @@
 # RipTides Admin Dashboard
 
-The private membership workspace is available at `/admin`.
+The private membership workspace is available at `/admin`. It must remain access-controlled and should not be linked from public navigation.
 
 ## Local development
 
-1. Check out this branch: `feature/admin-dashboard`.
-2. In the repository root, install dependencies and start the Vite frontend:
+1. Check out the approved handover branch or the final integration branch.
+2. In the repository root:
 
-   ```powershell
+   ```bash
    npm install
    npm run dev
    ```
 
-3. In a second terminal, start the backend:
+3. In a second terminal:
 
-   ```powershell
+   ```bash
    cd backend
    npm install
    npm run dev
    ```
 
-4. Open the Vite URL and visit `/admin` (normally `http://localhost:5173/admin`).
+4. Open the Vite URL (normally `http://localhost:5173`) and visit `/admin`.
 5. Sign in with an existing active Admin or Staff account.
 
 The frontend defaults to `http://localhost:5000` for the API during local development.
 
 ## Production configuration
 
-Before deploying the frontend, configure the Vercel environment variable:
+Frontend:
+- `VITE_API_BASE_URL`: public HTTPS backend base URL, without a trailing slash.
 
-- `VITE_API_BASE_URL`: the public HTTPS base URL of the deployed RipTides backend, without a trailing slash.
+Backend:
+- `MONGODB_URI`: MongoDB connection string.
+- `JWT_SECRET`: private signing secret; do not rotate casually because it invalidates existing signed sessions and QR tokens.
+- `FRONTEND_URL`: exact deployed frontend origin.
+- `CORS_ORIGINS`: optional comma-separated additional origins.
+- Brevo variables are documented in [Membership email setup](../backend/MEMBERSHIP_EMAIL_SETUP.md).
 
-The backend must be reachable from the public internet over HTTPS. Configure its `FRONTEND_URL` environment variable to the exact deployed frontend origin so the API's CORS policy permits the dashboard.
+Never put backend secrets in Vite/frontend variables. Production must not point `VITE_API_BASE_URL` to localhost.
 
-Do not set `VITE_API_BASE_URL` to `localhost` in a production deployment. A visitor's browser would try to connect to their own computer, not the backend server.
+## First administrator bootstrap
+
+The bootstrap script no longer contains personal administrator names or email addresses.
+
+For a brand-new database only, configure `RIPTIDES_ADMIN_USERS` in the backend environment as a JSON array of approved administrator profiles. Example placeholder:
+
+```json
+[
+  { "name": "Restaurant Owner", "email": "owner@example.com", "title": "Owner" }
+]
+```
+
+Then run `npm run create-admins` from the backend directory in an interactive terminal. Each password is entered privately, must be at least 12 characters, and is hashed before storage.
+
+**Safety condition:** the script refuses to create accounts if the `users` collection already contains any records. Do not delete existing users to make the script run. For an existing database, use the current authorized Admin account and the dashboard's Staff management functions. Confirm the initial Admin identities with the restaurant owner before bootstrap.
+
+After the first Admin account is active, create Staff accounts through the Admin dashboard. Do not share a single administrator login among employees.
 
 ## Access and permissions
 
-- Admin and Staff can sign in using the existing `POST /api/auth/login` endpoint.
-- Both roles can view/search members and record cash payments.
-- Only Admin can record online payments, confirm payments, activate or renew memberships, schedule cancellations, and create Staff accounts.
-- The API remains the authority for permissions; hiding controls in the frontend is not a security boundary.
-- The login token is kept in `sessionStorage` and expires according to the backend's existing eight-hour JWT policy.
+- Admin and Staff sign in through `POST /api/auth/login`.
+- Both roles can view/search members.
+- Staff can record permitted in-person payment methods; Admin has broader payment-recording and confirmation permissions.
+- Only Admin can confirm payments, activate/renew memberships, schedule cancellations and manage Staff accounts.
+- The backend enforces permissions; hiding a frontend control is not a security boundary.
+- Admin/Staff login tokens are stored in `sessionStorage` and follow the backend token expiry policy.
 
-This change does not modify the MongoDB schema, membership API, reservation AI endpoint, or public navigation.
+## Integration warning
+
+Do not replace the existing restaurant backend or remove its reservation-AI route. Review the full [developer handover guide](./RIPTIDES_MEMBERSHIP_HANDOVER.md) before integrating routes or changing production hosting.
