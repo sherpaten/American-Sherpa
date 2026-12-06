@@ -104,8 +104,8 @@ router.post('/access', accessLimiter, async (req, res) => {
     const identifier = typeof req.body?.identifier === 'string' ? req.body.identifier.trim() : '';
     const accessCode = typeof req.body?.accessCode === 'string' ? req.body.accessCode.trim() : '';
 
-    if (!identifier || identifier.length > 254 || !/^\d{4}$/.test(accessCode)) {
-      return res.status(400).json({ success: false, message: 'Enter your registered email or phone number and 4-digit numeric access code.' });
+    if (!identifier || identifier.length > 254 || !/^(?:\d{4}|\d{6})$/.test(accessCode)) {
+      return res.status(400).json({ success: false, message: 'Enter your registered email or phone number and your 4- or 6-digit numeric access code.' });
     }
 
     const isEmail = identifier.includes('@');
