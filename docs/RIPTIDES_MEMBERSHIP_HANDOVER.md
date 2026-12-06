@@ -139,7 +139,9 @@ Do not transfer account passwords or expose private credentials. Use collaborato
 
 ## 10. Security and operational notes
 
-- Member access uses a four-digit code with rate limiting; this should be reviewed against the expected public traffic and threat model before a broad launch.
+- Public registration is rate-limited to 20 attempts per IP per 15 minutes. Member access and recovery endpoints also have rate limits.
+- The Express app trusts one hosting reverse-proxy hop so rate limiting can use the client IP forwarded by the Render proxy. If the receiving team moves hosting or adds/removes proxies, review this setting carefully; an incorrect trust-proxy value can weaken IP-based limits.
+- Four-digit member access codes are a convenience credential; review the threat model and expected traffic before a broad launch.
 - Admin/Staff login has rate limiting and role enforcement on the backend.
 - QR verification checks the live database status; a valid signature alone does not grant benefits.
 - Rotating `JWT_SECRET` invalidates existing staff/member sessions and issued QR signatures.
