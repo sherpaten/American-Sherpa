@@ -85,7 +85,8 @@ Staff cannot confirm payments, activate memberships, renew memberships or cancel
 - Only an Admin can confirm that funds were actually received.
 - Only an Admin can apply a confirmed, unused payment to activation or renewal. Activation requires a payment marked `initial`; renewal requires one marked `renewal`. The backend checks this purpose both before processing and in the atomic database update, preventing a payment intended for one operation from being reused for the other.
 - Billing periods use calendar months.
-- Membership status is checked against the live database during staff verification.
+- Membership status is checked against the live database during staff verification. QR and email verification share one lifecycle rule: an active membership must have a future paid-through date; a scheduled cancellation remains valid only until its cancellation effective date. Deactivated, suspended, expired, cancelled and pending records do not pass verification.
+- Expiry synchronisation only updates records whose top-level status still matches the expected active or cancellation-scheduled state, so it does not overwrite an administrative deactivation/suspension status. Member and Admin cancellation requests are rejected if the paid period has already ended, and their database writes re-check the paid-through date to prevent stale-session races.
 - Newly issued QR tokens are designed for saved/printed membership cards; staff verification still checks live membership status. Rotating `JWT_SECRET` invalidates existing signed tokens.
 
 ## Not included

@@ -14,6 +14,7 @@ const {
 const { addCalendarMonth } = require('../utils/dates');
 const { generateAccessCode } = require('../utils/accessCodes');
 const { hasExpectedPaymentPurpose } = require('../utils/paymentPurpose');
+const { isMembershipActive } = require('../utils/membershipLifecycle');
 const { sendMembershipEmail, DEFAULT_CONTACT_EMAIL } = require('../services/membershipEmail');
 const {
   authenticateToken,
@@ -46,6 +47,7 @@ async function syncMembershipStatuses(members) {
   await Promise.all([
     members.updateMany(
       {
+        status: 'active',
         'subscription.status': 'active',
         'subscription.currentPeriodEnd': { $lte: now },
       },
@@ -59,6 +61,7 @@ async function syncMembershipStatuses(members) {
     ),
     members.updateMany(
       {
+        status: 'cancellation_scheduled',
         'subscription.status': 'cancellation_scheduled',
         'subscription.cancellationEffectiveAt': { $lte: now },
       },
@@ -420,18 +423,7 @@ router.get(
         });
       }
 
-      const now = new Date();
-      const cancellationStillValid =
-        member.subscription?.status === 'cancellation_scheduled' &&
-        member.subscription?.cancellationEffectiveAt &&
-        new Date(member.subscription.cancellationEffectiveAt) > now;
-      const currentPeriodStillValid =
-        member.subscription?.currentPeriodEnd &&
-        new Date(member.subscription.currentPeriodEnd) > now;
-      const isActive =
-        (member.status === 'active' || cancellationStillValid) &&
-        (member.subscription?.status === 'active' || cancellationStillValid) &&
-        (currentPeriodStillValid || cancellationStillValid);
+      const isActive = isMembershipActive(member);
 
       return res.json({
         success: true,
@@ -492,18 +484,7 @@ router.post(
         return res.status(404).json({ success: false, message: 'Membership record not found.' });
       }
 
-      const now = new Date();
-      const cancellationStillValid =
-        member.subscription?.status === 'cancellation_scheduled' &&
-        member.subscription?.cancellationEffectiveAt &&
-        new Date(member.subscription.cancellationEffectiveAt) > now;
-      const currentPeriodStillValid =
-        member.subscription?.currentPeriodEnd &&
-        new Date(member.subscription.currentPeriodEnd) > now;
-      const isActive =
-        (member.status === 'active' || cancellationStillValid) &&
-        (member.subscription?.status === 'active' || cancellationStillValid) &&
-        (currentPeriodStillValid || cancellationStillValid);
+      const isActive = isMembershipActive(member);
 
       return res.json({
         success: true,
@@ -1097,27 +1078,26 @@ router.post(
         });
       }
 
-      if (
-        member.subscription?.status !== 'active' ||
-        member.subscription?.cancellationRequestedAt
-      ) {
+      const requestedAt = new Date();
+      if (!isMembershipActive(member, requestedAt) ||
+          member.subscription?.status !== 'active' ||
+          member.subscription?.cancellationRequestedAt) {
         return res.status(409).json({
           success: false,
-          message: 'Only an active membership without an existing cancellation request can be cancelled.',
+          message: 'Only a currently active membership without an existing cancellation request can be cancelled.',
         });
       }
 
-      const requestedAt = new Date();
       const noticeDate = addCalendarMonth(requestedAt);
-      const paidThrough = member.subscription.currentPeriodEnd
-        ? new Date(member.subscription.currentPeriodEnd)
-        : noticeDate;
+      const paidThrough = new Date(member.subscription.currentPeriodEnd);
       const effectiveAt = paidThrough > noticeDate ? paidThrough : noticeDate;
 
-      await members.updateOne(
+      const cancellationResult = await members.updateOne(
         {
           _id: memberId,
+          status: 'active',
           'subscription.status': 'active',
+          'subscription.currentPeriodEnd': { $gt: requestedAt },
           'subscription.cancellationRequestedAt': null,
         },
         {
@@ -1133,6 +1113,13 @@ router.post(
           },
         }
       );
+
+      if (cancellationResult.modifiedCount !== 1) {
+        return res.status(409).json({
+          success: false,
+          message: 'Membership changed before cancellation could be scheduled. Refresh and try again.',
+        });
+      }
 
       return res.json({
         success: true,

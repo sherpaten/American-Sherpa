@@ -7,6 +7,7 @@ const { ObjectId } = require('mongodb');
 const { getDatabase } = require('../config/database');
 const { getJwtSecret } = require('../utils/tokens');
 const { addCalendarMonth } = require('../utils/dates');
+const { isMembershipActive } = require('../utils/membershipLifecycle');
 const { consumeRecoveryCode } = require('../utils/recoveryCodes');
 const { isValidAccessCode } = require('../utils/accessCodes');
 const { sendMembershipEmail, getEmailConfig, DEFAULT_CONTACT_EMAIL } = require('../services/membershipEmail');
@@ -238,16 +239,24 @@ router.post('/cancel', requireMember, async (req, res) => {
   try {
     const members = getDatabase().collection('members');
     const member = req.member;
-    if (member.subscription?.status !== 'active' || member.subscription?.cancellationRequestedAt) {
-      return res.status(409).json({ success: false, message: 'Only an active membership without an existing cancellation request can be cancelled.' });
-    }
     const requestedAt = new Date();
+    if (!isMembershipActive(member, requestedAt) ||
+        member.subscription?.status !== 'active' ||
+        member.subscription?.cancellationRequestedAt) {
+      return res.status(409).json({ success: false, message: 'Only a currently active membership without an existing cancellation request can be cancelled.' });
+    }
     const oneMonthNotice = addCalendarMonth(requestedAt);
-    const paidThrough = member.subscription?.currentPeriodEnd ? new Date(member.subscription.currentPeriodEnd) : oneMonthNotice;
+    const paidThrough = new Date(member.subscription.currentPeriodEnd);
     const effectiveAt = paidThrough > oneMonthNotice ? paidThrough : oneMonthNotice;
     const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 500) : '';
     const result = await members.updateOne(
-      { _id: member._id, 'subscription.status': 'active', 'subscription.cancellationRequestedAt': null },
+      {
+        _id: member._id,
+        status: 'active',
+        'subscription.status': 'active',
+        'subscription.currentPeriodEnd': { $gt: requestedAt },
+        'subscription.cancellationRequestedAt': null,
+      },
       { $set: {
         status: 'cancellation_scheduled',
         'subscription.status': 'cancellation_scheduled',
