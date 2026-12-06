@@ -13,6 +13,7 @@ const {
 } = require('../config/membershipPlans');
 const { addCalendarMonth } = require('../utils/dates');
 const { generateAccessCode } = require('../utils/accessCodes');
+const { hasExpectedPaymentPurpose } = require('../utils/paymentPurpose');
 const { sendMembershipEmail, DEFAULT_CONTACT_EMAIL } = require('../services/membershipEmail');
 const {
   authenticateToken,
@@ -837,6 +838,7 @@ router.post(
 
       if (
         payment.status !== 'confirmed' ||
+        !hasExpectedPaymentPurpose(payment, 'initial') ||
         payment.appliedAt ||
         !['pending_payment', 'expired'].includes(member.subscription?.status)
       ) {
@@ -857,6 +859,7 @@ router.post(
             $elemMatch: {
               _id: paymentObjectId,
               status: 'confirmed',
+              purpose: 'initial',
               appliedAt: null,
             },
           },
@@ -949,6 +952,7 @@ router.post(
 
       if (
         payment.status !== 'confirmed' ||
+        !hasExpectedPaymentPurpose(payment, 'renewal') ||
         payment.appliedAt ||
         member.subscription?.status !== 'active' ||
         member.subscription?.cancellationRequestedAt
@@ -973,6 +977,7 @@ router.post(
             $elemMatch: {
               _id: paymentObjectId,
               status: 'confirmed',
+              purpose: 'renewal',
               appliedAt: null,
             },
           },
