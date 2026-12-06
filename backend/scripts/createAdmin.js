@@ -34,7 +34,7 @@ function readAdminConfig() {
     if (!name || name.length > 100) {
       throw new Error('Administrator ' + (index + 1) + ' must have a name of 1 to 100 characters.');
     }
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 254) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
       throw new Error('Administrator ' + (index + 1) + ' must have a valid email address.');
     }
     if (seen.has(email)) {
@@ -60,23 +60,23 @@ function askPassword(question) {
     stdin.setEncoding('utf8');
 
     function onData(char) {
-      if (char === '\\u0003') {
+      if (char === '\u0003') {
         stdin.setRawMode(false);
         stdin.pause();
-        process.stdout.write('\\n');
+        process.stdout.write('\n');
         stdin.removeListener('data', onData);
         reject(new Error('Setup cancelled.'));
         return;
       }
-      if (char === '\\r' || char === '\\n') {
+      if (char === '\r' || char === '\n') {
         stdin.setRawMode(false);
         stdin.pause();
         stdin.removeListener('data', onData);
-        process.stdout.write('\\n');
+        process.stdout.write('\n');
         resolve(password);
         return;
       }
-      if (char === '\\u0008' || char === '\\u007f') {
+      if (char === '\u0008' || char === '\u007f') {
         password = password.slice(0, -1);
         return;
       }
@@ -92,10 +92,10 @@ async function main() {
 
   try {
     const admins = readAdminConfig();
-    console.log('\\n=== RipTides administrator bootstrap ===\\n');
+    console.log('\n=== RipTides administrator bootstrap ===\n');
     console.log('Approved administrator profiles:');
     for (const admin of admins) console.log('- ' + admin.name + ' <' + admin.email + '> — ' + admin.title);
-    console.log('\\nPasswords are entered privately and are never printed.\\n');
+    console.log('\nPasswords are entered privately and are never printed.\n');
 
     await connectDatabase();
     connected = true;
@@ -114,7 +114,7 @@ async function main() {
 
     const records = [];
     for (const admin of admins) {
-      console.log('\\n' + admin.name + ' — ' + admin.title);
+      console.log('\n' + admin.name + ' — ' + admin.title);
       const password = await askPassword('Set initial password (minimum 12 characters): ');
       const confirm = await askPassword('Confirm initial password: ');
 
@@ -139,11 +139,11 @@ async function main() {
     }
 
     const result = await users.insertMany(records, { ordered: true });
-    console.log('\\nSuccess: created ' + result.insertedCount + ' administrator account(s).');
+    console.log('\nSuccess: created ' + result.insertedCount + ' administrator account(s).');
     console.log('No passwords or password hashes were displayed.');
     console.log('After the first administrator signs in, create additional Staff accounts through the Admin dashboard.');
   } catch (error) {
-    console.error('\\nAdministrator setup stopped:', error.message);
+    console.error('\nAdministrator setup stopped:', error.message);
     process.exitCode = 1;
   } finally {
     if (connected && typeof closeDatabase === 'function') {
