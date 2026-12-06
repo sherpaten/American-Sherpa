@@ -35,13 +35,13 @@ These prices are tentative and must be approved by the restaurant before public 
 
 | Method | Endpoint | Access | Purpose |
 |---|---|---|---|
-| POST | `/api/member-portal/access` | Public, rate-limited | Member sign-in using email or phone and 4-digit access code |
+| POST | `/api/member-portal/access` | Public, rate-limited | Member sign-in using email or phone and four- or six-digit access code |
 | GET | `/api/member-portal/me` | Member token | Retrieve member portal data and current signed QR token |
 | POST | `/api/member-portal/cancel` | Member token | Request cancellation |
 | POST | `/api/member-portal/recover-id/request` | Public, rate-limited | Request email verification code for membership ID recovery |
 | POST | `/api/member-portal/recover-id/verify` | Public, rate-limited | Verify recovery code and return membership ID |
 
-The four-digit member access code is a convenience credential, not a substitute for strong account security. The member portal applies rate limits; review deployment proxy/IP configuration and consider stronger verification before a high-volume public launch.
+New registrations and administrator-issued resets use randomly generated six-digit numeric access codes. Existing four-digit codes remain valid until the member's code is reset; the sign-in endpoint accepts either four or six digits during this migration. Codes are stored as bcrypt hashes, and raw codes are only returned at issuance. The member portal applies IP-based rate limits; review deployment proxy/IP configuration and consider stronger verification before a high-volume public launch.
 
 ## Admin and Staff operations
 

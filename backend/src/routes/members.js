@@ -12,6 +12,7 @@ const {
   getPublicMembershipPlans,
 } = require('../config/membershipPlans');
 const { addCalendarMonth } = require('../utils/dates');
+const { generateAccessCode } = require('../utils/accessCodes');
 const { sendMembershipEmail, DEFAULT_CONTACT_EMAIL } = require('../services/membershipEmail');
 const {
   authenticateToken,
@@ -200,7 +201,7 @@ router.post('/register', registrationLimiter, async (req, res) => {
       updatedAt: now,
     };
 
-    const accessCode = String(crypto.randomInt(0, 10000)).padStart(4, '0');
+    const accessCode = generateAccessCode();
     member.accessCodeHash = await bcrypt.hash(accessCode, 12);
 
     await members.insertOne(member);
@@ -222,7 +223,7 @@ router.post('/register', registrationLimiter, async (req, res) => {
         `Membership price: ${member.plan.currency || 'USD'} ${member.plan.monthlyPrice} per month`,
         'Membership status: Pending payment',
         '',
-        `Your 4-digit access code: ${accessCode}`,
+        `Your 6-digit access code: ${accessCode}`,
         '',
         'Sign in to your membership portal:',
         portalUrl,
@@ -603,7 +604,7 @@ router.post(
       if (!isValidObjectId(req.params.memberId)) {
         return res.status(400).json({ success: false, message: 'Invalid member ID.' });
       }
-      const accessCode = String(crypto.randomInt(0, 10000)).padStart(4, '0');
+      const accessCode = generateAccessCode();
       const accessCodeHash = await bcrypt.hash(accessCode, 12);
       const result = await getDatabase().collection('members').updateOne(
         { _id: new ObjectId(req.params.memberId) },
@@ -614,7 +615,7 @@ router.post(
       }
       return res.json({
         success: true,
-        message: 'A new 4-digit numeric access code has been issued. Share it securely with the member.',
+        message: 'A new 6-digit numeric access code has been issued. Share it securely with the member.',
         accessCode,
       });
     } catch (error) {

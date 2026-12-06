@@ -18,7 +18,7 @@ The repository includes a React 19 + Vite frontend and a Node.js/Express backend
 
 ### Member-facing
 - Membership plan display and registration.
-- Member sign-in using registered email/phone and a four-digit access code.
+- Member sign-in using registered email/phone and a six-digit access code for new registrations and administrator resets. Existing four-digit codes remain valid until reset.
 - Member portal with membership status and QR token.
 - Downloadable membership card.
 - Membership ID recovery using an email verification code.
@@ -141,7 +141,7 @@ Do not transfer account passwords or expose private credentials. Use collaborato
 
 - Public registration is rate-limited to 20 attempts per IP per 15 minutes. Member access and recovery endpoints also have rate limits.
 - The Express app trusts one hosting reverse-proxy hop so rate limiting can use the client IP forwarded by the Render proxy. If the receiving team moves hosting or adds/removes proxies, review this setting carefully; an incorrect trust-proxy value can weaken IP-based limits.
-- Four-digit member access codes are a convenience credential; review the threat model and expected traffic before a broad launch.
+- New and reset member access codes are six-digit numeric codes. Existing four-digit codes remain valid until reset, and sign-in accepts both formats during migration.
 - Admin/Staff login has rate limiting and role enforcement on the backend.
 - QR verification checks the live database status; a valid signature alone does not grant benefits.
 - Rotating `JWT_SECRET` invalidates existing staff/member sessions and issued QR signatures.

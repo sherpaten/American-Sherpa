@@ -239,16 +239,16 @@ export default function MembershipPortal() {
         {!member ? (
           <div className="mt-6 rounded-3xl bg-white p-6 shadow-lg sm:p-8">
             <h2 className="text-xl font-black">Member sign in</h2>
-            <p className="mt-2 text-sm text-slate-600">Use the email address or phone number registered to your membership, along with your 4-digit access code.</p>
+            <p className="mt-2 text-sm text-slate-600">Use the email address or phone number registered to your membership, along with your access code.</p>
             <form onSubmit={signIn}>
             <label className="mt-6 block text-sm font-bold" htmlFor="member-identifier">Email address or phone number</label>
             <input id="member-identifier" required autoComplete="username" value={identifier} onChange={(e) => setIdentifier(e.target.value)} placeholder="Email address or phone number" className="mt-2 w-full rounded-xl border border-slate-300 px-4 py-3" />
             <label className="mt-4 block text-sm font-bold" htmlFor="member-code">Private access code</label>
-            <input id="member-code" required type="text" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} autoComplete="one-time-code" value={accessCode} onChange={(e) => setAccessCode(e.target.value.replace(/\D/g, "").slice(0, 4))} placeholder="4-digit code" className="mt-2 w-full rounded-xl border border-slate-300 px-4 py-3 tracking-widest" />
+            <input id="member-code" required type="text" inputMode="numeric" pattern="(?:[0-9]{4}|[0-9]{6})" minLength={4} maxLength={6} autoComplete="one-time-code" value={accessCode} onChange={(e) => setAccessCode(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="4- or 6-digit code" className="mt-2 w-full rounded-xl border border-slate-300 px-4 py-3 tracking-widest" />
             {error && <p className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-700" role="alert">{error}</p>}
             <button disabled={busy} className="mt-6 w-full rounded-full bg-[#f4b321] px-6 py-3 font-black text-[#06283d] disabled:opacity-60">{busy ? 'Signing in…' : 'Access my membership'}</button>
             </form>
-            <p className="mt-4 text-xs leading-5 text-slate-500">If you have not received a 4-digit access code, please contact the RipTides team for assistance.</p>
+            <p className="mt-4 text-xs leading-5 text-slate-500">If you have not received an access code, please contact the RipTides team for assistance.</p>
           </div>
         ) : (
           <div className="mt-6 space-y-5">
