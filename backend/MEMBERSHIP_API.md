@@ -1,15 +1,17 @@
 # RipTides Membership API
 
-All routes are mounted under `/api/members`. Admin and Staff endpoints require:
+All membership routes are mounted under `/api/members`. Admin and Staff routes require:
 
 `Authorization: Bearer <access-token>`
 
-## Plans and registration
+Member-portal routes are mounted under `/api/member-portal` and require a member access token where indicated.
+
+## Public plans and registration
 
 | Method | Endpoint | Access | Purpose |
 |---|---|---|---|
-| GET | `/plans` | Public | Return the two proposed monthly plans |
-| POST | `/register` | Public | Register a member in pending-payment state |
+| GET | `/api/members/plans` | Public | Return the configured membership plans |
+| POST | `/api/members/register` | Public | Register a member in pending-payment state |
 
 Registration body:
 
@@ -22,58 +24,74 @@ Registration body:
 }
 ```
 
-Supported plan IDs:
+Plan IDs currently in code:
 
 - `discount_monthly` — proposed USD 20 per month.
 - `daily_dish_monthly` — proposed USD 500 per month.
 
-Both prices are marked tentative until the restaurant confirms them. The discount percentage, eligible menu items, and daily-dish service rules are intentionally unset.
+These prices are tentative and must be approved by the restaurant before public launch. The discount percentage, eligible menu items, Daily Dish eligibility, dine-in/takeout rules and exclusions also require owner approval.
+
+## Member self-service
+
+| Method | Endpoint | Access | Purpose |
+|---|---|---|---|
+| POST | `/api/member-portal/access` | Public, rate-limited | Member sign-in using email or phone and 4-digit access code |
+| GET | `/api/member-portal/me` | Member token | Retrieve member portal data and current signed QR token |
+| POST | `/api/member-portal/cancel` | Member token | Request cancellation |
+| POST | `/api/member-portal/recover-id/request` | Public, rate-limited | Request email verification code for membership ID recovery |
+| POST | `/api/member-portal/recover-id/verify` | Public, rate-limited | Verify recovery code and return membership ID |
+
+The four-digit member access code is a convenience credential, not a substitute for strong account security. The member portal applies rate limits; review deployment proxy/IP configuration and consider stronger verification before a high-volume public launch.
 
 ## Admin and Staff operations
 
 | Method | Endpoint | Access | Purpose |
 |---|---|---|---|
-| GET | `/` | Admin, Staff | Search and paginate members |
-| GET | `/verify/:membershipId` | Admin, Staff | Verify a membership for service |
-| GET | `/:memberId` | Admin, Staff | View member details and payment history |
-| POST | `/:memberId/payments` | Admin, Staff | Record a payment; Staff can record cash only |
-| POST | `/:memberId/payments/:paymentId/confirm` | Admin | Confirm that funds were actually received |
-| POST | `/:memberId/activate` | Admin | Activate a pending or expired membership using a confirmed payment |
-| POST | `/:memberId/renew` | Admin | Extend an active membership by one calendar month using a confirmed payment |
-| POST | `/:memberId/cancel` | Admin | Record a cancellation request with at least one calendar month of notice |
+| GET | `/api/members` | Admin, Staff | Search and paginate members |
+| GET | `/api/members/summary` | Admin | Membership status summary |
+| GET | `/api/members/verify/:email` | Admin, Staff | Verify membership by email |
+| POST | `/api/members/verify-qr` | Admin, Staff | Verify signed QR and current database membership status |
+| GET | `/api/members/:memberId` | Admin, Staff | View member details and permitted payment history |
+| POST | `/api/members/:memberId/payments` | Admin, Staff (method-limited) | Record a payment |
+| POST | `/api/members/:memberId/payments/:paymentId/confirm` | Admin | Confirm receipt of funds |
+| POST | `/api/members/:memberId/activate` | Admin | Activate using a confirmed payment |
+| POST | `/api/members/:memberId/renew` | Admin | Renew using a confirmed payment |
+| POST | `/api/members/:memberId/cancel` | Admin | Schedule cancellation |
 
-Payment recording body:
-
-```json
-{
-  "method": "cash"
-}
-```
-
-Activation and renewal body:
+Payment recording body example:
 
 ```json
-{
-  "paymentId": "the-payment-id-returned-by-payment-recording"
-}
+{ "method": "cash" }
 ```
 
-Staff can record cash payments but cannot confirm payments, activate memberships, renew memberships, or cancel memberships. An Admin must confirm a payment before applying it to an activation or renewal.
+The backend supports cash and in-person card records; Admin may also record a payment as online manually. These are payment records only. They do not initiate or verify a card transaction with a payment gateway.
 
-## Subscription and payment behavior
+Staff cannot confirm payments, activate memberships, renew memberships or cancel memberships. The backend enforces permissions; frontend controls are not the security boundary.
 
-- New registrations start as `pending_payment`; they are not active.
-- A payment is first recorded as `pending_confirmation`.
-- Only an Admin can mark a payment as `confirmed`.
-- Only an Admin can apply a confirmed, unused payment to activate or renew a membership.
-- Billing periods use calendar months, including month-end date clamping.
-- Expired and completed cancellation states are synchronized when the Admin/Staff member list or verification endpoint is requested.
+## Authentication and staff management
 
-## Not yet enabled
+| Method | Endpoint | Access | Purpose |
+|---|---|---|---|
+| POST | `/api/auth/login` | Public, rate-limited | Admin/Staff login |
+| GET | `/api/auth/me` | Admin, Staff | Current authenticated user |
+| POST | `/api/auth/staff` | Admin | Create a Staff account |
+| GET | `/api/auth/staff` | Admin | List Staff accounts |
+| PATCH | `/api/auth/staff/:staffId/status` | Admin | Enable or disable a Staff account |
 
-- Automatic card charging/recurring billing is disabled until a payment provider and merchant account are selected and integrated.
-- Cash-payment reminders are not yet scheduled.
-- The $20 discount percentage and eligible menu items need restaurant confirmation.
-- The $500 plan's eligible dishes, dine-in/takeout rules, and exclusions need restaurant confirmation.
-- Toast POS automatic discount application is subject to Toast approval and technical confirmation.
-- Customer self-service cancellation and a customer membership portal are not yet implemented.
+## Payment and subscription behavior
+
+- New registrations start in `pending_payment` and are not active.
+- A payment is recorded as pending confirmation.
+- Only an Admin can confirm that funds were actually received.
+- Only an Admin can apply a confirmed, unused payment to activation or renewal.
+- Billing periods use calendar months.
+- Membership status is checked against the live database during staff verification.
+- Newly issued QR tokens are designed for saved/printed membership cards; staff verification still checks live membership status. Rotating `JWT_SECRET` invalidates existing signed tokens.
+
+## Not included
+
+- Integrated online card checkout.
+- Automatic recurring card charges.
+- Automated refunds or payment-provider reconciliation.
+- Toast/POS automatic discount application.
+- Final benefit or pricing policy decisions; these require written owner approval.
