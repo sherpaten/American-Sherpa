@@ -200,7 +200,7 @@ router.post('/register', registrationLimiter, async (req, res) => {
       updatedAt: now,
     };
 
-    const accessCode = String(crypto.randomInt(0, 10000)).padStart(4, '0');
+    const accessCode = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
     member.accessCodeHash = await bcrypt.hash(accessCode, 12);
 
     await members.insertOne(member);
@@ -222,7 +222,7 @@ router.post('/register', registrationLimiter, async (req, res) => {
         `Membership price: ${member.plan.currency || 'USD'} ${member.plan.monthlyPrice} per month`,
         'Membership status: Pending payment',
         '',
-        `Your 4-digit access code: ${accessCode}`,
+        `Your 6-digit access code: ${accessCode}`,
         '',
         'Sign in to your membership portal:',
         portalUrl,
@@ -614,7 +614,7 @@ router.post(
       }
       return res.json({
         success: true,
-        message: 'A new 4-digit numeric access code has been issued. Share it securely with the member.',
+        message: 'A new 6-digit numeric access code has been issued. Share it securely with the member.',
         accessCode,
       });
     } catch (error) {
