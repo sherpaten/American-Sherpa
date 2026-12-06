@@ -30,6 +30,7 @@ The repository includes a React 19 + Vite frontend and a Node.js/Express backend
 - Staff QR scanner and server-side live membership verification.
 - Manual payment recording.
 - Admin payment confirmation, membership activation and renewal.
+- Activation requires an unused, confirmed `initial` payment; renewal requires an unused, confirmed `renewal` payment. The API validates purpose both before processing and in the atomic database update.
 - Admin Staff account creation and enable/disable controls.
 
 ### Payment limitation
