@@ -11,7 +11,7 @@ Member-portal routes are mounted under `/api/member-portal` and require a member
 | Method | Endpoint | Access | Purpose |
 |---|---|---|---|
 | GET | `/api/members/plans` | Public | Return the configured membership plans |
-| POST | `/api/members/register` | Public | Register a member in pending-payment state |
+| POST | `/api/members/register` | Public, rate-limited (20 attempts per IP per 15 minutes) | Register a member in pending-payment state |
 
 Registration body:
 
