@@ -18,6 +18,10 @@ const { startMembershipReminderScheduler } = require('./src/services/membershipR
 
 const app = express();
 
+// Render serves the API behind one trusted reverse-proxy hop. This allows
+// rate-limit middleware to use the originating client IP from that proxy.
+app.set('trust proxy', 1);
+
 const PORT = process.env.PORT || 5000;
 
 // ========================================
