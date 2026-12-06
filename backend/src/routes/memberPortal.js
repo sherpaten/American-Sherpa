@@ -7,6 +7,7 @@ const { ObjectId } = require('mongodb');
 const { getDatabase } = require('../config/database');
 const { getJwtSecret } = require('../utils/tokens');
 const { addCalendarMonth } = require('../utils/dates');
+const { consumeRecoveryCode } = require('../utils/recoveryCodes');
 const { sendMembershipEmail, getEmailConfig, DEFAULT_CONTACT_EMAIL } = require('../services/membershipEmail');
 
 const router = express.Router();
@@ -194,16 +195,27 @@ router.post('/recover-id/verify', recoveryVerifyLimiter, async (req, res) => {
       return res.status(400).json({ success: false, message: 'The code is invalid or expired. Request a new code and try again.' });
     }
 
-    await recovery.updateOne({ _id: record._id }, { $inc: { attempts: 1 } });
     const submittedHash = crypto.createHash('sha256').update(code).digest('hex');
     const expected = Buffer.from(record.codeHash, 'hex');
     const actual = Buffer.from(submittedHash, 'hex');
     if (expected.length !== actual.length || !crypto.timingSafeEqual(expected, actual)) {
+      // Count failed guesses atomically and never allow the attempt counter to
+      // increase beyond the configured maximum.
+      await recovery.updateOne(
+        { _id: record._id, attempts: { $lt: 5 } },
+        { $inc: { attempts: 1 } }
+      );
+      return res.status(400).json({ success: false, message: 'The code is invalid or expired. Request a new code and try again.' });
+    }
+
+    // Consume the matching code in one atomic database operation. This closes
+    // the race where two simultaneous requests could both verify one code.
+    const consumed = await consumeRecoveryCode(recovery, { email, codeHash: submittedHash });
+    if (!consumed) {
       return res.status(400).json({ success: false, message: 'The code is invalid or expired. Request a new code and try again.' });
     }
 
     const member = await getDatabase().collection('members').findOne({ email }, { projection: { membershipId: 1 } });
-    await recovery.deleteOne({ _id: record._id });
     if (!member) return res.status(400).json({ success: false, message: 'The code is invalid or expired. Request a new code and try again.' });
 
     return res.json({
