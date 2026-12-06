@@ -122,7 +122,7 @@ function MemberDetails({ member, token, user, onClose, onChanged }) {
   }
 
   async function issueAccessCode() {
-    if (!window.confirm('Issue a new member access code? Any previous code will stop working.')) return;
+    if (!window.confirm('Issue a new 6-digit member access code? Any previous code will stop working.')) return;
     setBusy(true); setError(''); setNotice(''); setIssuedAccessCode('');
     try {
       const data = await apiRequest('/api/members/' + member._id + '/access-code', { token, method: 'POST', body: JSON.stringify({}) });
@@ -168,7 +168,7 @@ function MemberDetails({ member, token, user, onClose, onChanged }) {
             ))}
           </div>
         ) : <p className="admin-empty-inline">No payments have been recorded yet.</p>}
-        {issuedAccessCode && <div className="admin-success"><strong>One-time member access code:</strong><p className="mt-2 font-mono text-xl tracking-widest">{issuedAccessCode}</p><button className="admin-small-button mt-2" onClick={() => navigator.clipboard?.writeText(issuedAccessCode)}>Copy code</button><p className="mt-2 text-xs">Share this securely with the member. It will not be shown again.</p></div>}
+        {issuedAccessCode && <div className="admin-success"><strong>One-time 6-digit member access code:</strong><p className="mt-2 font-mono text-xl tracking-widest">{issuedAccessCode}</p><button className="admin-small-button mt-2" onClick={() => navigator.clipboard?.writeText(issuedAccessCode)}>Copy code</button><p className="mt-2 text-xs">Share this securely with the member. It will not be shown again.</p></div>}
         <div className="admin-modal-actions">
           {isAdmin && <button className="admin-secondary-button" disabled={busy} onClick={issueAccessCode}>Issue / reset member access code</button>}
           {isAdmin && canAcceptPayment && <button className="admin-secondary-button" disabled={busy} onClick={() => perform(`/api/members/${member._id}/payments`, { method: 'cash' }, 'Cash payment recorded and awaiting Admin confirmation.')}>Record cash payment</button>}
@@ -555,7 +555,7 @@ function StaffWorkspace({ token, user, onLogout }) {
     event.preventDefault(); setBusy(true); setError(''); setNotice('');
     try {
       const data = await apiRequest('/api/members/register', { method: 'POST', body: JSON.stringify(registration) });
-      setNotice('Member registered. Membership ID: ' + data.member.membershipId + '. Give the access code to the member securely: ' + data.member.accessCode);
+      setNotice('Member registered. Membership ID: ' + data.member.membershipId + '. Give the 6-digit access code to the member securely: ' + data.member.accessCode);
       setRegistration({ fullName: '', email: '', phone: '', planId: '' });
       await searchMembers();
     } catch (err) { setError(err.message); }
