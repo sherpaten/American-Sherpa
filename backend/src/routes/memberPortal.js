@@ -8,6 +8,7 @@ const { getDatabase } = require('../config/database');
 const { getJwtSecret } = require('../utils/tokens');
 const { addCalendarMonth } = require('../utils/dates');
 const { consumeRecoveryCode } = require('../utils/recoveryCodes');
+const { isValidAccessCode } = require('../utils/accessCodes');
 const { sendMembershipEmail, getEmailConfig, DEFAULT_CONTACT_EMAIL } = require('../services/membershipEmail');
 
 const router = express.Router();
@@ -104,7 +105,7 @@ router.post('/access', accessLimiter, async (req, res) => {
     const identifier = typeof req.body?.identifier === 'string' ? req.body.identifier.trim() : '';
     const accessCode = typeof req.body?.accessCode === 'string' ? req.body.accessCode.trim() : '';
 
-    if (!identifier || identifier.length > 254 || !/^(?:\d{4}|\d{6})$/.test(accessCode)) {
+    if (!identifier || identifier.length > 254 || !isValidAccessCode(accessCode)) {
       return res.status(400).json({ success: false, message: 'Enter your registered email or phone number and your 4- or 6-digit numeric access code.' });
     }
 
