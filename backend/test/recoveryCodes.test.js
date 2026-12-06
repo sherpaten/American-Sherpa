@@ -52,6 +52,12 @@ test('rejects expired, incorrect and exhausted recovery records', async () => {
     expiresAt: new Date(now.getTime() - 1),
     attempts: 0,
   });
+  const incorrect = createRecoveryCollection({
+    email: 'member@example.com',
+    codeHash: 'correct-hash',
+    expiresAt: new Date(now.getTime() + 60_000),
+    attempts: 0,
+  });
   const exhausted = createRecoveryCollection({
     email: 'member@example.com',
     codeHash: 'correct-hash',
@@ -62,11 +68,12 @@ test('rejects expired, incorrect and exhausted recovery records', async () => {
   assert.equal(await consumeRecoveryCode(expired, {
     email: 'member@example.com', codeHash: 'correct-hash', now,
   }), false);
+  assert.equal(await consumeRecoveryCode(incorrect, {
+    email: 'member@example.com', codeHash: 'wrong-hash', now,
+  }), false);
+  assert.equal(incorrect.getRecord() !== null, true);
   assert.equal(await consumeRecoveryCode(exhausted, {
     email: 'member@example.com', codeHash: 'correct-hash', now,
-  }), false);
-  assert.equal(await consumeRecoveryCode(exhausted, {
-    email: 'member@example.com', codeHash: 'wrong-hash', now,
   }), false);
 });
 
