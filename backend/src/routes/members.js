@@ -1,4 +1,5 @@
 const express = require('express');
+const { rateLimit } = require('express-rate-limit');
 const bcrypt = require('bcryptjs');
 const crypto = require('node:crypto');
 const { ObjectId } = require('mongodb');
@@ -18,6 +19,16 @@ const {
 } = require('../middleware/auth');
 
 const router = express.Router();
+
+// Public registration is rate-limited to reduce automated form abuse.
+// The API server trusts the single hosting proxy configured in server.js.
+const registrationLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many registration attempts. Please try again in 15 minutes.' },
+});
 
 function isValidObjectId(value) {
   return typeof value === 'string' && ObjectId.isValid(value);
@@ -89,7 +100,7 @@ router.get('/plans', (req, res) => {
 // REGISTER A MEMBER
 // ========================================
 
-router.post('/register', async (req, res) => {
+router.post('/register', registrationLimiter, async (req, res) => {
   try {
     const { fullName, email, phone, planId } = req.body || {};
 
