@@ -45,13 +45,17 @@ async function sendUpcomingPaymentReminders() {
 
         // Mark the shared claim sent before updating the member's legacy
         // reminder fields. The claim is the cross-instance deduplication source.
-        await markReminderSent(claims, {
+        const markedSent = await markReminderSent(claims, {
           memberId: member._id.toString(),
           reminderKey,
           claimToken,
           messageId: delivery?.messageId,
           now: new Date(),
         });
+        if (!markedSent) {
+          console.warn('Reminder email was accepted after its claim ownership expired:', member.membershipId, reminderKey);
+          continue;
+        }
         await members.updateOne(
           { _id: member._id, 'subscription.status': 'active', 'subscription.lastPaymentReminderFor': { $ne: reminderKey } },
           { $set: { 'subscription.lastPaymentReminderFor': reminderKey, 'subscription.lastPaymentReminderSentAt': new Date() } }
