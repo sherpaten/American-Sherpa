@@ -10,6 +10,13 @@ const { addCalendarMonth } = require('../utils/dates');
 const { isMembershipActive } = require('../utils/membershipLifecycle');
 const { consumeRecoveryCode } = require('../utils/recoveryCodes');
 const { isValidAccessCode } = require('../utils/accessCodes');
+const {
+  createIdentifierKey,
+  getActiveThrottle,
+  recordFailedAttempt,
+  clearFailedAttempts,
+  getRetryAfterSeconds,
+} = require('../utils/memberAccessThrottle');
 const { sendMembershipEmail, getEmailConfig, DEFAULT_CONTACT_EMAIL } = require('../services/membershipEmail');
 
 const router = express.Router();
@@ -119,10 +126,27 @@ router.post('/access', accessLimiter, async (req, res) => {
       ? { email: identifier.toLowerCase() }
       : { phone: identifier };
 
+    const accessAttempts = getDatabase().collection('member_access_attempts');
+    const identifierKey = createIdentifierKey(identifier, getJwtSecret());
+    const now = new Date();
+    const activeThrottle = await getActiveThrottle(accessAttempts, identifierKey, now);
+    if (activeThrottle) {
+      const retryAfterSeconds = getRetryAfterSeconds(activeThrottle.nextAllowedAt, now);
+      res.set('Retry-After', String(retryAfterSeconds));
+      return res.status(429).json({
+        success: false,
+        message: `Too many unsuccessful sign-in attempts. Please wait ${retryAfterSeconds} seconds and try again.`,
+        retryAfterSeconds,
+      });
+    }
+
     const member = await getDatabase().collection('members').findOne(memberQuery);
     if (!member || !member.accessCodeHash || !(await bcrypt.compare(accessCode, member.accessCodeHash))) {
+      await recordFailedAttempt(accessAttempts, identifierKey, now);
       return res.status(401).json({ success: false, message: 'Email/phone number or access code is incorrect.' });
     }
+
+    await clearFailedAttempts(accessAttempts, identifierKey);
     return res.json({ success: true, token: createMemberToken(member), member: safeMember(member) });
   } catch (error) {
     console.error('Member portal sign-in error:', error);
