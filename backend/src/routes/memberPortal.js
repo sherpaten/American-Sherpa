@@ -195,9 +195,9 @@ router.post('/recover-id/request', recoveryRequestLimiter, async (req, res) => {
           text: `We received a request to recover the membership ID linked to this email address.\n\nYour one-time verification code is: ${code}\n\nThis code expires in 10 minutes and can only be used once. If you did not request this, you can ignore this email.\n\nRipTides Cocktails & Grill`,
         });
       } catch (emailError) {
-        await recovery.deleteOne({ email });
+        await recovery.deleteOne({ email, codeHash });
         console.error('Membership ID recovery email failed:', emailError.message);
-        return res.status(503).json({ success: false, message: 'We could not send the verification email. Please try again later or contact RipTides.' });
+        return res.json({ success: true, message: genericMessage });
       }
     }
     return res.json({ success: true, message: genericMessage });
@@ -301,14 +301,14 @@ router.post('/cancel', requireMember, async (req, res) => {
       await sendMembershipEmail({
         to: member.email,
         subject: 'Your RipTides membership cancellation is scheduled',
-        text: `Hello ${member.fullName},\n\nWe received your cancellation request for membership ${member.membershipId}. Your membership benefits remain active until ${effectiveAt.toLocaleDateString()}. No automatic refund will be issued. If you have questions, reply to this email or contact ${DEFAULT_CONTACT_EMAIL}.\n\nRipTides Cocktails & Grill`,
+        text: `Hello ${member.fullName},\n\nWe received your cancellation request for membership ${member.membershipId}. Your membership benefits remain active until ${effectiveAt.toLocaleDateString()}. No automatic refund will be issued. If you have questions, reply to this email or contact ${process.env.MEMBERSHIP_CONTACT_EMAIL || DEFAULT_CONTACT_EMAIL}.\n\nRipTides Cocktails & Grill`,
       });
     } catch (emailError) {
       console.warn('Member cancellation confirmation email not sent:', emailError.message);
     }
     try {
       await sendMembershipEmail({
-        to: DEFAULT_CONTACT_EMAIL,
+        to: process.env.MEMBERSHIP_CONTACT_EMAIL || DEFAULT_CONTACT_EMAIL,
         subject: `Membership cancellation requested: ${member.membershipId}`,
         text: `A member has requested cancellation.\nName: ${member.fullName}\nReference: ${member.membershipId}\nEmail: ${member.email}\nRequested: ${requestedAt.toISOString()}\nEffective: ${effectiveAt.toISOString()}\nReason: ${reason || 'Not provided'}`,
       });
