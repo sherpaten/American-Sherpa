@@ -6,6 +6,7 @@ const { MongoClient } = require('mongodb');
 
 let client;
 let database;
+let phoneNormalizationReady = false;
 
 async function connectDatabase() {
   try {
@@ -44,6 +45,10 @@ async function connectDatabase() {
         { unique: true }
       ),
       members.createIndex(
+        { phoneNormalized: 1 },
+        { unique: true, sparse: true, name: 'unique_member_phone_normalized' }
+      ),
+      members.createIndex(
         { status: 1, createdAt: -1 }
       ),
       users.createIndex(
@@ -53,6 +58,13 @@ async function connectDatabase() {
     ]);
 
     await database.command({ ping: 1 });
+    const membersMissingNormalizedPhone = await members.countDocuments({ phoneNormalized: { $exists: false } });
+    phoneNormalizationReady = membersMissingNormalizedPhone === 0;
+    if (!phoneNormalizationReady) {
+      console.warn(
+        `Phone normalization migration required: ${membersMissingNormalizedPhone} member records are not normalized. Phone sign-in and registration will remain unavailable until migration and restart.`
+      );
+    }
 
     console.log('MongoDB connected successfully.');
 
@@ -68,7 +80,12 @@ async function closeDatabase() {
     await client.close();
     client = null;
     database = null;
+    phoneNormalizationReady = false;
   }
+}
+
+function isPhoneNormalizationReady() {
+  return phoneNormalizationReady;
 }
 
 function getDatabase() {
@@ -82,5 +99,6 @@ function getDatabase() {
 module.exports = {
   connectDatabase,
   getDatabase,
+  isPhoneNormalizationReady,
   closeDatabase,
 };
