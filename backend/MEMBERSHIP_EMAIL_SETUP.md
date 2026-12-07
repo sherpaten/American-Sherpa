@@ -19,9 +19,9 @@ Configure these in the backend hosting provider's secret/environment settings (R
 | Variable | Required | Purpose / example |
 |---|---|---|
 | `BREVO_API_KEY` | Yes | Private transactional API key created in the RipTides-controlled Brevo account |
-| `MEMBERSHIP_EMAIL_FROM` | Yes | Approved sender, e.g. `RipTides Membership <membership@mail.americansherpatours.com>` after Brevo authenticates the sending domain and approves the sender |
-| `MEMBERSHIP_CONTACT_EMAIL` | Recommended | Inbox for registration notifications; currently intended as `riptides@americansherpatours.com` |
-| `MEMBERSHIP_PORTAL_URL` | Yes for correct links | Final public member-portal URL after integration; current preview is `https://american-sherpa.vercel.app/membership-portal` |
+| `MEMBERSHIP_EMAIL_FROM` | Yes | Approved sender, e.g. `RipTides Membership <approved-sender@example.com>` after Brevo authenticates the sending domain and approves the sender |
+| `MEMBERSHIP_CONTACT_EMAIL` | Recommended | Client-approved management inbox; set explicitly |
+| `MEMBERSHIP_PORTAL_URL` | Yes for correct links | Final public member-portal URL after integration |
 | `FRONTEND_URL` | Yes | Exact allowed frontend origin |
 | `CORS_ORIGINS` | Optional | Additional comma-separated allowed origins, if required |
 
@@ -29,9 +29,7 @@ The actual API key value must be created and supplied by the RipTides account ow
 
 ## Brevo sender-domain authentication
 
-Intended sender identity:
-- Sending domain: `mail.americansherpatours.com`
-- Sender address: `membership@mail.americansherpatours.com`
+No sending domain or sender address is provisioned by this handover. The receiving developers choose a client-controlled sending domain and approved sender identity. The examples above are placeholders, not DNS instructions.
 
 The receiving team must sign in to the RipTides-controlled Brevo account, add/authenticate the sending domain, and copy the exact DNS records Brevo provides. Publish those records at the authoritative DNS provider only after the domain/DNS owner approves the change. Do not replace or delete existing website, MX, SPF, DKIM, DMARC or business-email records. Coordinate SPF changes carefully: a domain should have one valid SPF policy, with all authorized senders combined according to the DNS provider's instructions.
 
@@ -44,7 +42,7 @@ After configuring the backend environment and deploying:
 2. Register a controlled test member using an email address the team can access.
 3. Confirm the member receives the registration email, including the correct portal URL and membership reference.
 4. Confirm the configured management inbox receives the new-registration notification.
-5. Confirm the management notification does not disclose the member's 4-digit access code.
+5. Confirm the management notification does not disclose the member's access code.
 6. Request membership ID recovery and verify the one-time code arrives and can be used once.
 7. Submit a controlled cancellation request on a test account and verify the expected member/management notifications.
 8. Check backend logs for delivery errors and remove test data according to the agreed retention policy.
@@ -60,6 +58,10 @@ Preferred method:
 4. Creto's temporary access is removed when the handover/support period ends, if applicable.
 
 If an existing Brevo account must be transferred, use Brevo's official account/user access process. Do not send passwords or API keys in this repository. Rotate/revoke any temporary keys after the receiving team confirms delivery.
+
+## Responsibility boundary
+
+Creto supplies the email integration code, configuration template and test procedure. The receiving team owns DNS authentication, sender approval, API credentials, mailbox routing and final delivery testing. No DNS change or third-party account transfer is implied. Until configured, registration and manual membership administration remain available, but email notifications and ID recovery are not guaranteed to work. Do not disable or delete existing business email records or revoke preview credentials before an approved cutover.
 
 ## Current status
 

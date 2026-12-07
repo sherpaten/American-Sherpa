@@ -101,12 +101,12 @@ Follow [Membership email setup](../backend/MEMBERSHIP_EMAIL_SETUP.md). In brief:
 1. RipTides should own the Brevo account, or explicitly grant the developers access through Brevo's user-management process.
 2. Create a dedicated Brevo transactional API key under that account.
 3. Configure `BREVO_API_KEY` only in the backend secret manager.
-4. Authenticate `mail.americansherpatours.com` in Brevo using the exact DNS records Brevo supplies.
-5. Approve the sender, intended as `membership@mail.americansherpatours.com`.
+4. Authenticate a client-approved sending domain in Brevo using the exact DNS records Brevo supplies.
+5. Approve a sender address owned by RipTides. No specific sending domain or sender is assumed.
 6. Set `MEMBERSHIP_EMAIL_FROM`, `MEMBERSHIP_CONTACT_EMAIL` and the final `MEMBERSHIP_PORTAL_URL`.
 7. Test member confirmation, management notification, ID recovery and cancellation emails.
 
-The mailbox password for `riptides@americansherpatours.com` is not required for API sending. Do not place Brevo API keys or mailbox passwords in GitHub, this document, or ordinary email/chat. Do not change existing website, MX, SPF, DKIM or DMARC records without approval. DNS authentication is a separate coordinated task.
+The password for the management mailbox is not required for API sending. Do not place Brevo API keys or mailbox passwords in GitHub, this document, or ordinary email/chat. Do not change existing website, MX, SPF, DKIM or DMARC records without approval. DNS authentication is a separate coordinated task.
 
 Email is not production-verified until Brevo reports the sender domain authenticated, the sender is approved, and controlled test messages are received. Registration may succeed even when email delivery fails; inspect the `emailNotifications` response fields and backend logs.
 
@@ -137,6 +137,18 @@ The current preview/backend references are not automatically transferred by shar
 - Production environment secrets and access.
 
 Do not transfer account passwords or expose private credentials. Use collaborator/team access and rotate any temporary credentials after acceptance. Confirm a backup and rollback plan before changing production services.
+
+### Responsibility boundary: receiving development team
+
+Creto's current Render and Vercel deployments remain temporary test infrastructure, not client production hosting or an obligation to host the final product. The existing restaurant domain and business email are outside the supplied source-code package. The receiving team is responsible for:
+
+- Selecting and provisioning production hosting, database and transactional email accounts.
+- DNS records, SSL/TLS certificates, domain/subdomain routing, reverse proxy or route rewrites, and email sender authentication.
+- Explicitly setting all production environment variables, including final portal and API origins, contact inbox and sender.
+- Reviewing and removing the preview origin and restaurant-domain defaults from the backend CORS allowlist as appropriate for their final deployment; no wildcard origins.
+- Running final browser-to-backend and email acceptance tests and documenting the approved cutover.
+
+Preview defaults in the source remain solely for the existing test deployment; do not rely on them for client production. No live DNS records, existing email routing, deployed credentials, or customer data are changed by this handover update. Do not cancel or disconnect test hosting until the replacement has passed acceptance and the parties have agreed the cutover. Hosting/DNS/email administration access was not supplied to Creto; final DNS and live email setup are excluded from Creto's deployment scope unless separately agreed in writing.
 
 ## 10. Security and operational notes
 
