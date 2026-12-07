@@ -9,7 +9,9 @@ const {
 
 const {
   connectDatabase,
+  getDatabase,
 } = require('./src/config/database');
+const { isDatabaseReady } = require('./src/utils/healthChecks');
 
 const memberRoutes = require('./src/routes/members');
 const authRoutes = require('./src/routes/auth');
@@ -74,12 +76,40 @@ app.use('/api/auth', authRoutes);
 // HEALTH CHECK
 // ========================================
 
-app.get('/api/health', (req, res) => {
-  res.json({
+app.get('/api/health/live', (req, res) => {
+  return res.json({
     success: true,
-    message: 'RipTides AI backend is running.',
+    status: 'live',
+    message: 'RipTides AI backend process is running.',
   });
 });
+
+async function readinessHandler(req, res) {
+  try {
+    const ready = await isDatabaseReady(getDatabase());
+    if (!ready) {
+      return res.status(503).json({
+        success: false,
+        status: 'not_ready',
+        message: 'RipTides AI backend is not ready.',
+      });
+    }
+    return res.json({
+      success: true,
+      status: 'ready',
+      message: 'RipTides AI backend is ready.',
+    });
+  } catch {
+    return res.status(503).json({
+      success: false,
+      status: 'not_ready',
+      message: 'RipTides AI backend is not ready.',
+    });
+  }
+}
+
+app.get('/api/health', readinessHandler);
+app.get('/api/health/ready', readinessHandler);
 
 // ========================================
 // RESERVATION AI

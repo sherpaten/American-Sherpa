@@ -206,3 +206,11 @@ Membership emails are written to the MongoDB `membership_email_outbox` before de
 Transient delivery failures are retried automatically up to three total attempts (first retry after five minutes, second after thirty minutes). Permanent provider 4xx failures are not retried, except HTTP 429. Recovery-code emails and payment reminders opt out of the generic retry worker because their owning workflows control validity and retries. Admin and Staff can review delivery status at `GET /api/members/email-deliveries`; the endpoint never returns encrypted message content.
 
 Admin can manually requeue a failed delivery with `POST /api/members/email-deliveries/:deliveryId/retry`. Manual retry is Admin-only and resets the three-attempt delivery budget; the endpoint does not expose or accept message content.
+
+
+## Backend health endpoints
+
+- `GET /api/health/live` is a process liveness check and does not depend on MongoDB.
+- `GET /api/health/ready` and the backward-compatible `GET /api/health` are readiness checks. They ping MongoDB and return HTTP 503 when the database is unavailable. Responses do not expose database connection details.
+
+Configure the Render service health-check path to `/api/health/ready` after this change is deployed.

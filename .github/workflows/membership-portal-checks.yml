@@ -39,5 +39,6 @@ jobs:
           node --check src/routes/memberPortal.js
           node --check src/services/membershipEmail.js
           node --check src/services/membershipReminders.js
+          node --check src/utils/healthChecks.js
           node --check src/services/membershipReminderClaims.js
           node --check src/services/membershipEmail.js
