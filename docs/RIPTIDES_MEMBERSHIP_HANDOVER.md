@@ -219,3 +219,8 @@ Configure the Render service health-check path to `/api/health/ready` after this
 ## Graceful backend shutdown
 
 On `SIGTERM` or `SIGINT`, the backend stops accepting new HTTP connections, stops both background schedulers, waits for in-flight scheduler work and requests for up to 10 seconds, closes remaining HTTP connections if the deadline expires, and then closes MongoDB. A forced timeout exits non-zero so the hosting platform can record the incomplete drain.
+
+
+## Repository security automation
+
+The repository now configures weekly Dependabot updates for the root npm app, backend npm app, and GitHub Actions, plus CodeQL analysis for JavaScript/TypeScript on pull requests, main-branch pushes, and a weekly schedule. Repository-level Dependabot vulnerability alerts and automated security updates still need to be enabled in GitHub Settings → Code security and analysis if they are not already active. Main-branch protection also remains a separate repository setting and must require the `backend` and `frontend` status checks before merging.
