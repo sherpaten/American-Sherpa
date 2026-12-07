@@ -214,3 +214,8 @@ Admin can manually requeue a failed delivery with `POST /api/members/email-deliv
 - `GET /api/health/ready` and the backward-compatible `GET /api/health` are readiness checks. They ping MongoDB and return HTTP 503 when the database is unavailable. Responses do not expose database connection details.
 
 Configure the Render service health-check path to `/api/health/ready` after this change is deployed.
+
+
+## Graceful backend shutdown
+
+On `SIGTERM` or `SIGINT`, the backend stops accepting new HTTP connections, stops both background schedulers, waits for in-flight scheduler work and requests for up to 10 seconds, closes remaining HTTP connections if the deadline expires, and then closes MongoDB. A forced timeout exits non-zero so the hosting platform can record the incomplete drain.

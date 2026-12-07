@@ -224,7 +224,13 @@ async function sendMembershipEmail({ to, subject, html, text, retryable = true }
   return deliverOutboxRecord(outbox, inserted.insertedId);
 }
 
-async function retryMembershipEmailOutbox() {
+let currentRetryPromise = null;
+let emailRetryTimeout = null;
+let emailRetryInterval = null;
+
+function retryMembershipEmailOutbox() {
+  if (currentRetryPromise) return currentRetryPromise;
+  currentRetryPromise = (async () => {
   try {
     const now = new Date();
     const outbox = getDatabase().collection('membership_email_outbox');
@@ -255,12 +261,25 @@ async function retryMembershipEmailOutbox() {
     }
   } catch (error) {
     console.error('Membership email outbox scheduler failed:', error);
+  } finally {
+    currentRetryPromise = null;
   }
+  })();
+  return currentRetryPromise;
 }
 
 function startMembershipEmailRetryScheduler() {
-  setTimeout(retryMembershipEmailOutbox, 30 * 1000);
-  setInterval(retryMembershipEmailOutbox, 5 * 60 * 1000);
+  if (emailRetryInterval) return;
+  emailRetryTimeout = setTimeout(retryMembershipEmailOutbox, 30 * 1000);
+  emailRetryInterval = setInterval(retryMembershipEmailOutbox, 5 * 60 * 1000);
+}
+
+async function stopMembershipEmailRetryScheduler() {
+  if (emailRetryTimeout) clearTimeout(emailRetryTimeout);
+  if (emailRetryInterval) clearInterval(emailRetryInterval);
+  emailRetryTimeout = null;
+  emailRetryInterval = null;
+  if (currentRetryPromise) await currentRetryPromise;
 }
 
 module.exports = {
@@ -273,5 +292,6 @@ module.exports = {
   getRetryDelayMs,
   retryMembershipEmailOutbox,
   startMembershipEmailRetryScheduler,
+  stopMembershipEmailRetryScheduler,
   MAX_ATTEMPTS,
 };

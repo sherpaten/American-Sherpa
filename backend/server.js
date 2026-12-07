@@ -10,16 +10,25 @@ const {
 const {
   connectDatabase,
   getDatabase,
+  closeDatabase,
 } = require('./src/config/database');
 const { isDatabaseReady } = require('./src/utils/healthChecks');
 
 const memberRoutes = require('./src/routes/members');
 const authRoutes = require('./src/routes/auth');
 const memberPortalRoutes = require('./src/routes/memberPortal');
-const { startMembershipReminderScheduler } = require('./src/services/membershipReminders');
-const { startMembershipEmailRetryScheduler } = require('./src/services/membershipEmail');
+const {
+  startMembershipReminderScheduler,
+  stopMembershipReminderScheduler,
+} = require('./src/services/membershipReminders');
+const {
+  startMembershipEmailRetryScheduler,
+  stopMembershipEmailRetryScheduler,
+} = require('./src/services/membershipEmail');
 
 const app = express();
+let httpServer = null;
+let isShuttingDown = false;
 
 // Render serves the API behind one trusted reverse-proxy hop. This allows
 // rate-limit middleware to use the originating client IP from that proxy.
@@ -31,8 +40,6 @@ const PORT = process.env.PORT || 5000;
 // CORS
 // ========================================
 
-// FRONTEND_URL remains the primary frontend origin. CORS_ORIGINS can contain
-// additional comma-separated origins (for example, a Vercel preview URL).
 const allowedOrigins = [
   process.env.FRONTEND_URL || 'http://localhost:5173',
   ...(process.env.CORS_ORIGINS || '').split(','),
@@ -43,38 +50,19 @@ const allowedOrigins = [
 app.use(
   cors({
     origin(origin, callback) {
-      // Allow non-browser requests (health checks, server-to-server calls).
       if (!origin || allowedOrigins.includes(origin.replace(/\/$/, ''))) {
         return callback(null, true);
       }
-
       return callback(new Error('Origin not allowed by CORS'));
     },
   }),
 );
 
-// ========================================
-// JSON
-// ========================================
-
 app.use(express.json());
-
-// ========================================
-// MEMBERSHIP ROUTES
-// ========================================
 
 app.use('/api/members', memberRoutes);
 app.use('/api/member-portal', memberPortalRoutes);
-
-// ========================================
-// ADMIN & STAFF AUTHENTICATION
-// ========================================
-
 app.use('/api/auth', authRoutes);
-
-// ========================================
-// HEALTH CHECK
-// ========================================
 
 app.get('/api/health/live', (req, res) => {
   return res.json({
@@ -111,22 +99,11 @@ async function readinessHandler(req, res) {
 app.get('/api/health', readinessHandler);
 app.get('/api/health/ready', readinessHandler);
 
-// ========================================
-// RESERVATION AI
-// ========================================
-
 app.post('/api/reservation-ai', async (req, res) => {
   try {
-    const {
-      message,
-      formData = {},
-    } = req.body;
-
+    const { message, formData = {} } = req.body;
     if (!message || typeof message !== 'string') {
-      return res.status(400).json({
-        success: false,
-        message: 'Please provide a message.',
-      });
+      return res.status(400).json({ success: false, message: 'Please provide a message.' });
     }
 
     console.log('');
@@ -136,11 +113,7 @@ app.post('/api/reservation-ai', async (req, res) => {
     console.log('Customer:', message);
     console.log('Current form:', formData);
 
-    const result = await processReservationMessage(
-      message,
-      formData,
-    );
-
+    const result = await processReservationMessage(message, formData);
     console.log('AI response:', result);
 
     return res.json({
@@ -148,21 +121,14 @@ app.post('/api/reservation-ai', async (req, res) => {
       message: result.message,
       formData: result.formData,
     });
-
   } catch (error) {
     console.error('Reservation AI error:', error);
-
     return res.status(500).json({
       success: false,
-      message:
-        'The reservation assistant is temporarily unavailable.',
+      message: 'The reservation assistant is temporarily unavailable.',
     });
   }
 });
-
-// ========================================
-// 404
-// ========================================
 
 app.use((req, res) => {
   res.status(404).json({
@@ -171,23 +137,70 @@ app.use((req, res) => {
   });
 });
 
-// ========================================
-// START SERVER
-// ========================================
+async function shutdown(signal) {
+  if (isShuttingDown) return;
+  isShuttingDown = true;
+  console.info(`Received ${signal}; starting graceful shutdown.`);
+
+  const serverClosed = httpServer
+    ? new Promise((resolve) => httpServer.close(resolve))
+    : Promise.resolve();
+
+  const stopBackgroundWork = Promise.all([
+    stopMembershipReminderScheduler(),
+    stopMembershipEmailRetryScheduler(),
+  ]);
+
+  let timeoutHandle;
+  const timeout = new Promise((resolve) => {
+    timeoutHandle = setTimeout(() => resolve(false), 10 * 1000);
+    timeoutHandle.unref();
+  });
+
+  const completedGracefully = await Promise.race([
+    Promise.all([serverClosed, stopBackgroundWork]).then(() => true),
+    timeout,
+  ]);
+
+  clearTimeout(timeoutHandle);
+
+  if (!completedGracefully) {
+    console.error('Graceful shutdown deadline reached; closing remaining HTTP connections.');
+    httpServer?.closeAllConnections?.();
+  }
+
+  try {
+    await closeDatabase();
+  } catch (error) {
+    console.error('MongoDB shutdown error:', error.message);
+  }
+
+  console.info('Graceful shutdown complete.');
+  process.exit(completedGracefully ? 0 : 1);
+}
+
+process.on('SIGTERM', () => { void shutdown('SIGTERM'); });
+process.on('SIGINT', () => { void shutdown('SIGINT'); });
 
 async function startServer() {
   try {
     await connectDatabase();
+    if (isShuttingDown) {
+      await closeDatabase();
+      return;
+    }
+
     startMembershipReminderScheduler();
     startMembershipEmailRetryScheduler();
 
-    app.listen(PORT, () => {
+    httpServer = app.listen(PORT, () => {
       console.log('');
       console.log('========================================');
       console.log('       RipTides AI Backend');
       console.log('========================================');
       console.log(`Server: http://localhost:${PORT}`);
-      console.log(`Health: http://localhost:${PORT}/api/health`);
+      console.log(`Health: http://localhost:${PORT}/api/health/ready`);
+      console.log(`Liveness: http://localhost:${PORT}/api/health/live`);
       console.log(`AI: http://localhost:${PORT}/api/reservation-ai`);
       console.log(`Members: http://localhost:${PORT}/api/members`);
       console.log(`Auth: http://localhost:${PORT}/api/auth`);
@@ -195,9 +208,11 @@ async function startServer() {
       console.log('========================================');
       console.log('');
     });
-
   } catch (error) {
     console.error('Backend startup failed:', error.message);
+    await closeDatabase().catch((closeError) => {
+      console.error('MongoDB cleanup after startup failure failed:', closeError.message);
+    });
     process.exit(1);
   }
 }
