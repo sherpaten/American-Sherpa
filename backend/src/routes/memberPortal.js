@@ -190,6 +190,7 @@ router.post('/recover-id/request', recoveryRequestLimiter, async (req, res) => {
       try {
         await sendMembershipEmail({
           to: email,
+          retryable: false,
           subject: 'Your RipTides membership ID verification code',
           text: `We received a request to recover the membership ID linked to this email address.\n\nYour one-time verification code is: ${code}\n\nThis code expires in 10 minutes and can only be used once. If you did not request this, you can ignore this email.\n\nRipTides Cocktails & Grill`,
         });

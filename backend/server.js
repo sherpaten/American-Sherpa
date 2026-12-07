@@ -15,6 +15,7 @@ const memberRoutes = require('./src/routes/members');
 const authRoutes = require('./src/routes/auth');
 const memberPortalRoutes = require('./src/routes/memberPortal');
 const { startMembershipReminderScheduler } = require('./src/services/membershipReminders');
+const { startMembershipEmailRetryScheduler } = require('./src/services/membershipEmail');
 
 const app = express();
 
@@ -148,6 +149,7 @@ async function startServer() {
   try {
     await connectDatabase();
     startMembershipReminderScheduler();
+    startMembershipEmailRetryScheduler();
 
     app.listen(PORT, () => {
       console.log('');

@@ -41,6 +41,7 @@ async function sendUpcomingPaymentReminders() {
         delivery = await sendMembershipEmail({
           to: member.email,
           subject: 'Your RipTides membership payment is due in one week',
+          retryable: false,
           text: `Hello ${member.fullName},\n\nThis is a reminder that your next monthly RipTides membership payment of ${member.plan.currency || 'USD'} ${member.plan.monthlyPrice} is due on ${dueDate.toLocaleDateString()}. Please contact ${process.env.MEMBERSHIP_CONTACT_EMAIL || 'riptides@americansherpatours.com'} to arrange payment. This is a reminder only; no automatic payment will be charged.\n\nIf you have already paid, please disregard this message.\n\nRipTides Cocktails & Grill`,
         });
       } catch (emailError) {

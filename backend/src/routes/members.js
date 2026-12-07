@@ -328,6 +328,91 @@ router.get('/summary', authenticateToken, requireRole('admin'), async (req, res)
 });
 
 // ========================================
+// EMAIL DELIVERY HISTORY - ADMIN AND STAFF
+// ========================================
+
+router.get('/email-deliveries', authenticateToken, requireRole('admin', 'staff'), async (req, res) => {
+  try {
+    const page = Math.max(Number.parseInt(req.query.page, 10) || 1, 1);
+    const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 25, 1), 100);
+    const filter = {};
+    const allowedStatuses = ['queued', 'sending', 'sent', 'failed'];
+    if (typeof req.query.status === 'string' && allowedStatuses.includes(req.query.status)) {
+      filter.status = req.query.status;
+    }
+
+    const outbox = getDatabase().collection('membership_email_outbox');
+    const [records, total] = await Promise.all([
+      outbox.find(filter, {
+        projection: { encryptedPayload: 0, claimToken: 0, leaseUntil: 0 },
+      }).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).toArray(),
+      outbox.countDocuments(filter),
+    ]);
+
+    return res.json({
+      success: true,
+      deliveries: records.map((record) => ({
+        id: record._id.toString(),
+        to: record.to,
+        subject: record.subject,
+        status: record.status,
+        attempts: record.attempts,
+        maxAttempts: record.maxAttempts,
+        retryable: record.retryable,
+        providerMessageId: record.providerMessageId || null,
+        createdAt: record.createdAt,
+        lastAttemptAt: record.lastAttemptAt || null,
+        sentAt: record.sentAt || null,
+        nextAttemptAt: record.nextAttemptAt || null,
+        lastError: record.lastError || null,
+      })),
+      pagination: { page, limit, total, pages: Math.ceil(total / limit) },
+    });
+  } catch (error) {
+    console.error('Membership email delivery history error:', error);
+    return res.status(500).json({ success: false, message: 'Unable to retrieve email delivery history.' });
+  }
+});
+
+router.post('/email-deliveries/:deliveryId/retry', authenticateToken, requireRole('admin'), async (req, res) => {
+  try {
+    if (!ObjectId.isValid(req.params.deliveryId)) {
+      return res.status(400).json({ success: false, message: 'Invalid email delivery ID.' });
+    }
+    const now = new Date();
+    const result = await getDatabase().collection('membership_email_outbox').updateOne(
+      { _id: new ObjectId(req.params.deliveryId), status: 'failed' },
+      {
+        $set: {
+          status: 'queued',
+          retryable: true,
+          attempts: 0,
+          nextAttemptAt: now,
+          updatedAt: now,
+        },
+        $unset: {
+          lastError: '',
+          lastAttemptAt: '',
+          providerMessageId: '',
+          sentAt: '',
+          from: '',
+          replyTo: '',
+          claimToken: '',
+          leaseUntil: '',
+        },
+      }
+    );
+    if (result.modifiedCount !== 1) {
+      return res.status(409).json({ success: false, message: 'Only a failed email delivery can be retried.' });
+    }
+    return res.status(202).json({ success: true, message: 'Email delivery queued for retry.' });
+  } catch (error) {
+    console.error('Membership email retry request error:', error);
+    return res.status(500).json({ success: false, message: 'Unable to queue email delivery retry.' });
+  }
+});
+
+// ========================================
 // MEMBER LIST - ADMIN AND STAFF
 // ========================================
 

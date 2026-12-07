@@ -197,3 +197,12 @@ Any change to the existing licence or an exclusive rights arrangement needs an e
 - Admin guide: [`docs/admin-dashboard.md`](./admin-dashboard.md)
 
 **Handover status:** Source and documentation are being prepared for developer integration. Email code is included, but sender authentication and controlled delivery tests remain deployment tasks. Online checkout, recurring billing, final pricing/benefit decisions, POS automation and DNS changes are not included unless separately agreed.
+
+
+## Membership email delivery tracking
+
+Membership emails are written to the MongoDB `membership_email_outbox` before delivery. The message body is encrypted using a key derived from `JWT_SECRET`; recipient, subject, status, attempt count, provider message ID, timestamps, and the latest failure reason are retained for up to 90 days. Keep `JWT_SECRET` stable: rotating it makes previously queued encrypted email bodies unreadable, so drain or deliberately discard the outbox before rotating that secret.
+
+Transient delivery failures are retried automatically up to three total attempts (first retry after five minutes, second after thirty minutes). Permanent provider 4xx failures are not retried, except HTTP 429. Recovery-code emails and payment reminders opt out of the generic retry worker because their owning workflows control validity and retries. Admin and Staff can review delivery status at `GET /api/members/email-deliveries`; the endpoint never returns encrypted message content.
+
+Admin can manually requeue a failed delivery with `POST /api/members/email-deliveries/:deliveryId/retry`. Manual retry is Admin-only and resets the three-attempt delivery budget; the endpoint does not expose or accept message content.
