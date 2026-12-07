@@ -1,5 +1,10 @@
 const { getDatabase } = require('../config/database');
 const { sendMembershipEmail } = require('./membershipEmail');
+const {
+  claimReminder,
+  markReminderSent,
+  markReminderFailed,
+} = require('./membershipReminderClaims');
 
 let running = false;
 
@@ -10,7 +15,9 @@ async function sendUpcomingPaymentReminders() {
     const now = new Date();
     const windowStart = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
     const windowEnd = new Date(windowStart.getTime() + 6 * 60 * 60 * 1000);
-    const members = getDatabase().collection('members');
+    const database = getDatabase();
+    const members = database.collection('members');
+    const claims = database.collection('membership_reminder_claims');
     const dueMembers = await members.find({
       'subscription.status': 'active',
       'subscription.reminderSuppressedAt': null,
@@ -22,20 +29,57 @@ async function sendUpcomingPaymentReminders() {
       const reminderKey = dueDate.toISOString().slice(0, 10);
       if (member.subscription.lastPaymentReminderFor === reminderKey) continue;
 
-      await sendMembershipEmail({
-        to: member.email,
-        subject: 'Your RipTides membership payment is due in one week',
-        text: `Hello ${member.fullName},\n\nThis is a reminder that your next monthly RipTides membership payment of ${member.plan.currency || 'USD'} ${member.plan.monthlyPrice} is due on ${dueDate.toLocaleDateString()}. Please contact ${process.env.MEMBERSHIP_CONTACT_EMAIL || 'riptides@americansherpatours.com'} to arrange payment. This is a reminder only; no automatic payment will be charged.\n\nIf you have already paid, please disregard this message.\n\nRipTides Cocktails & Grill`,
+      const claimToken = await claimReminder(claims, {
+        memberId: member._id.toString(),
+        reminderKey,
+        now: new Date(),
       });
+      if (!claimToken) continue;
 
-      await members.updateOne(
-        { _id: member._id, 'subscription.status': 'active', 'subscription.lastPaymentReminderFor': { $ne: reminderKey } },
-        { $set: { 'subscription.lastPaymentReminderFor': reminderKey, 'subscription.lastPaymentReminderSentAt': new Date() } }
-      );
+      let delivery;
+      try {
+        delivery = await sendMembershipEmail({
+          to: member.email,
+          subject: 'Your RipTides membership payment is due in one week',
+          text: `Hello ${member.fullName},\n\nThis is a reminder that your next monthly RipTides membership payment of ${member.plan.currency || 'USD'} ${member.plan.monthlyPrice} is due on ${dueDate.toLocaleDateString()}. Please contact ${process.env.MEMBERSHIP_CONTACT_EMAIL || 'riptides@americansherpatours.com'} to arrange payment. This is a reminder only; no automatic payment will be charged.\n\nIf you have already paid, please disregard this message.\n\nRipTides Cocktails & Grill`,
+        });
+      } catch (emailError) {
+        await markReminderFailed(claims, {
+          memberId: member._id.toString(),
+          reminderKey,
+          claimToken,
+          error: emailError,
+          now: new Date(),
+        });
+        console.error('Membership payment reminder delivery failed:', member.membershipId, reminderKey, emailError.message);
+        continue;
+      }
+
+      // Mark the shared claim sent before updating the member's legacy
+      // reminder fields. The claim is the cross-instance deduplication source.
+      const markedSent = await markReminderSent(claims, {
+        memberId: member._id.toString(),
+        reminderKey,
+        claimToken,
+        messageId: delivery?.messageId,
+        now: new Date(),
+      });
+      if (!markedSent) {
+        console.warn('Reminder email was accepted after its claim ownership expired:', member.membershipId, reminderKey);
+        continue;
+      }
+      try {
+        await members.updateOne(
+          { _id: member._id, 'subscription.status': 'active', 'subscription.lastPaymentReminderFor': { $ne: reminderKey } },
+          { $set: { 'subscription.lastPaymentReminderFor': reminderKey, 'subscription.lastPaymentReminderSentAt': new Date() } }
+        );
+      } catch (memberUpdateError) {
+        console.error('Reminder was sent, but member reminder metadata could not be updated:', member.membershipId, reminderKey, memberUpdateError.message);
+      }
       console.info('Membership payment reminder sent:', member.membershipId, reminderKey);
     }
   } catch (error) {
-    if (/RESEND_API_KEY|MEMBERSHIP_EMAIL_FROM|not configured/i.test(error.message)) {
+    if (/BREVO_API_KEY|MEMBERSHIP_EMAIL_FROM|not configured/i.test(error.message)) {
       console.info('Membership payment reminders are waiting for email provider configuration.');
     } else {
       console.error('Membership reminder job failed:', error);
@@ -46,7 +90,8 @@ async function sendUpcomingPaymentReminders() {
 }
 
 function startMembershipReminderScheduler() {
-  // Run shortly after startup, then every six hours. A stored date key prevents duplicate reminders.
+  // Run shortly after startup, then every six hours. MongoDB claims coordinate
+  // work across instances; the local flag only avoids overlap in this process.
   setTimeout(sendUpcomingPaymentReminders, 30 * 1000);
   setInterval(sendUpcomingPaymentReminders, 6 * 60 * 60 * 1000);
 }
