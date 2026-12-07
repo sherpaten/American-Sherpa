@@ -105,7 +105,7 @@ async function sendToBrevo(payload) {
   if (!response.ok) {
     const message = result.message || result.code || `Email provider returned HTTP ${response.status}.`;
     const error = new Error(`Membership email delivery failed: ${message}`);
-    error.retryable = response.status === 429 || response.status >= 500;
+    error.retryable = [401, 403, 429].includes(response.status) || response.status >= 500;
     throw error;
   }
 
@@ -228,6 +228,11 @@ async function retryMembershipEmailOutbox() {
   try {
     const now = new Date();
     const outbox = getDatabase().collection('membership_email_outbox');
+    await outbox.updateMany(
+      { status: 'sending', leaseUntil: { $lte: now }, attempts: { $gte: MAX_ATTEMPTS } },
+      { $set: { status: 'failed', retryable: false, nextAttemptAt: null, lastError: 'Final delivery attempt lease expired before status could be confirmed.', updatedAt: now }, $unset: { leaseUntil: '', claimToken: '' } }
+    );
+
     const due = await outbox.find({
       attempts: { $lt: MAX_ATTEMPTS },
       $or: [
