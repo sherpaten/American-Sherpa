@@ -15,10 +15,16 @@ function createMemoryCollection() {
     async updateOne(filter, update) {
       const record = records.get(filter._id);
       if (!record) return { matchedCount: 0, modifiedCount: 0 };
-      const isExpiredSending = record.status === 'sending' && record.leaseUntil <= filter.$or[0].leaseUntil.$lte;
-      const isRetryableFailure = record.status === 'failed' && record.retryAfter <= filter.$or[1].retryAfter.$lte;
-      if (record.attempts >= filter.attempts.$lt || !(isExpiredSending || isRetryableFailure)) {
-        return { matchedCount: 0, modifiedCount: 0 };
+      if (filter.attempts) {
+        const isExpiredSending = record.status === 'sending' && record.leaseUntil <= filter.$or[0].leaseUntil.$lte;
+        const isRetryableFailure = record.status === 'failed' && record.retryAfter <= filter.$or[1].retryAfter.$lte;
+        if (record.attempts >= filter.attempts.$lt || !(isExpiredSending || isRetryableFailure)) {
+          return { matchedCount: 0, modifiedCount: 0 };
+        }
+      } else {
+        for (const [key, value] of Object.entries(filter)) {
+          if (record[key] !== value) return { matchedCount: 0, modifiedCount: 0 };
+        }
       }
       Object.assign(record, update.$set);
       if (update.$inc) record.attempts += update.$inc.attempts;
@@ -64,7 +70,7 @@ test('a sent reminder cannot be claimed again', async () => {
 
 test('expired worker leases can be reclaimed with a new ownership token', async () => {
   const collection = createMemoryCollection();
-  const firstToken = await claimReminder(collection, input, );
+  const firstToken = await claimReminder(collection, input);
   const record = [...collection.records.values()][0];
   record.leaseUntil = new Date(fixedNow.getTime() - 1);
   const secondToken = await claimReminder(collection, {
