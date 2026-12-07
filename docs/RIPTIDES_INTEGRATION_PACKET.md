@@ -85,7 +85,7 @@ The following checks passed before merging:
 
 PR 47 exercises actual Express HTTP endpoints and a real isolated MongoDB database. It covers registration, duplicate email, sign-in, payment recording, confirmation, activation, renewal, repeated payment prevention, cancellation/reversal, single-use recovery, reset, deactivation, staff permissions, token separation, invalid QR and live membership eligibility. Email is mocked, and frontend build success is not a browser usability test. Static security scanning is not a guarantee that all vulnerabilities have been eliminated.
 
-[PR 48](https://github.com/sherpaten/American-Sherpa/pull/48) adds concurrent renewal/cancellation protection and an expanded acceptance test. Verify its final merge and CI state before choosing the release commit.
+[PR 48](https://github.com/sherpaten/American-Sherpa/pull/48) added concurrent renewal/cancellation protection and an expanded acceptance test. Both [build and backend tests](https://github.com/sherpaten/American-Sherpa/actions/runs/47749537801) and [CodeQL](https://github.com/sherpaten/American-Sherpa/actions/runs/47749537760) passed before merge. The tested product baseline is main commit `3159e79a6b7eb8575f0012c09903672d7ddb4494`; the documentation-only packet may be delivered with a later verified main commit.
 
 ## 6. Client acceptance checklist
 
