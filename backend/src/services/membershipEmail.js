@@ -123,9 +123,9 @@ async function claimOutboxRecord(collection, id, now = new Date()) {
       _id: id,
       attempts: { $lt: MAX_ATTEMPTS },
       $or: [
-        { status: 'queued', nextAttemptAt: { $lte: now } },
+        { status: 'queued', retryable: true, nextAttemptAt: { $lte: now } },
         { status: 'failed', retryable: true, nextAttemptAt: { $lte: now } },
-        { status: 'sending', leaseUntil: { $lte: now } },
+        { status: 'sending', retryable: true, leaseUntil: { $lte: now } },
       ],
     },
     {
@@ -229,7 +229,11 @@ async function retryMembershipEmailOutbox() {
     const now = new Date();
     const outbox = getDatabase().collection('membership_email_outbox');
     await outbox.updateMany(
-      { status: 'sending', leaseUntil: { $lte: now }, attempts: { $gte: MAX_ATTEMPTS } },
+      {
+        status: 'sending',
+        leaseUntil: { $lte: now },
+        $or: [{ retryable: false }, { attempts: { $gte: MAX_ATTEMPTS } }],
+      },
       { $set: { status: 'failed', retryable: false, nextAttemptAt: null, lastError: 'Final delivery attempt lease expired before status could be confirmed.', updatedAt: now }, $unset: { leaseUntil: '', claimToken: '' } }
     );
 
