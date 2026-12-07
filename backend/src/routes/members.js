@@ -15,7 +15,7 @@ const { addCalendarMonth } = require('../utils/dates');
 const { generateAccessCode } = require('../utils/accessCodes');
 const { hasExpectedPaymentPurpose } = require('../utils/paymentPurpose');
 const { isMembershipActive } = require('../utils/membershipLifecycle');
-const { sendMembershipEmail, DEFAULT_CONTACT_EMAIL } = require('../services/membershipEmail');
+const { sendMembershipEmail, DEFAULT_CONTACT_EMAIL, manualRetryFilter } = require('../services/membershipEmail');
 const {
   authenticateToken,
   requireRole,
@@ -216,6 +216,7 @@ router.post('/register', registrationLimiter, async (req, res) => {
 
     const memberEmailPromise = sendMembershipEmail({
       to: member.email,
+      retryable: false,
       subject: 'Your RipTides membership registration confirmation',
       text: [
         `Hello ${member.fullName},`,
@@ -381,7 +382,7 @@ router.post('/email-deliveries/:deliveryId/retry', authenticateToken, requireRol
     }
     const now = new Date();
     const result = await getDatabase().collection('membership_email_outbox').updateOne(
-      { _id: new ObjectId(req.params.deliveryId), status: 'failed' },
+      manualRetryFilter(new ObjectId(req.params.deliveryId), now),
       {
         $set: {
           status: 'queued',
@@ -403,7 +404,7 @@ router.post('/email-deliveries/:deliveryId/retry', authenticateToken, requireRol
       }
     );
     if (result.modifiedCount !== 1) {
-      return res.status(409).json({ success: false, message: 'Only a failed email delivery can be retried.' });
+      return res.status(409).json({ success: false, message: 'Only an eligible, unexpired failed email delivery can be retried.' });
     }
     return res.status(202).json({ success: true, message: 'Email delivery queued for retry.' });
   } catch (error) {
