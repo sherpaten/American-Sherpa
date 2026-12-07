@@ -224,3 +224,8 @@ On `SIGTERM` or `SIGINT`, the backend stops accepting new HTTP connections, stop
 ## Repository security automation
 
 The repository now configures weekly Dependabot updates for the root npm app, backend npm app, and GitHub Actions, plus CodeQL analysis for JavaScript/TypeScript on pull requests, main-branch pushes, and a weekly schedule. Repository-level Dependabot vulnerability alerts and automated security updates still need to be enabled in GitHub Settings → Code security and analysis if they are not already active. Main-branch protection also remains a separate repository setting and must require the `backend` and `frontend` status checks before merging.
+
+
+### Email retry safety correction
+
+Recovery codes, initial registration access-code emails and reminders are single-attempt outbox messages; recovery/reminder workflows own any fresh resend. Initial delivery is distinct from retry eligibility. Sent message bodies are removed; single-attempt failures also discard the encrypted body. Only explicitly retry-enabled, unexpired records with retained content are eligible for manual retry. Legacy outbox records without the new allowRetry flag are not automatically or manually replayed; review them through the delivery-history endpoint and issue a fresh message where appropriate. Provider acceptance is not inbox delivery, and provider-accepted sends with an uncertain database write may still require reconciliation.
