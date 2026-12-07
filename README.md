@@ -46,6 +46,8 @@ npm test
 
 ## Key documentation
 
+- [Developer integration packet and acceptance checklist](docs/RIPTIDES_INTEGRATION_PACKET.md)
+
 - [Developer handover and integration guide](docs/RIPTIDES_MEMBERSHIP_HANDOVER.md)
 - [Membership API reference](backend/MEMBERSHIP_API.md)
 - [Brevo transactional email setup](backend/MEMBERSHIP_EMAIL_SETUP.md)
