@@ -36,31 +36,13 @@ async function sendUpcomingPaymentReminders() {
       });
       if (!claimToken) continue;
 
+      let delivery;
       try {
-        const delivery = await sendMembershipEmail({
+        delivery = await sendMembershipEmail({
           to: member.email,
           subject: 'Your RipTides membership payment is due in one week',
           text: `Hello ${member.fullName},\n\nThis is a reminder that your next monthly RipTides membership payment of ${member.plan.currency || 'USD'} ${member.plan.monthlyPrice} is due on ${dueDate.toLocaleDateString()}. Please contact ${process.env.MEMBERSHIP_CONTACT_EMAIL || 'riptides@americansherpatours.com'} to arrange payment. This is a reminder only; no automatic payment will be charged.\n\nIf you have already paid, please disregard this message.\n\nRipTides Cocktails & Grill`,
         });
-
-        // Mark the shared claim sent before updating the member's legacy
-        // reminder fields. The claim is the cross-instance deduplication source.
-        const markedSent = await markReminderSent(claims, {
-          memberId: member._id.toString(),
-          reminderKey,
-          claimToken,
-          messageId: delivery?.messageId,
-          now: new Date(),
-        });
-        if (!markedSent) {
-          console.warn('Reminder email was accepted after its claim ownership expired:', member.membershipId, reminderKey);
-          continue;
-        }
-        await members.updateOne(
-          { _id: member._id, 'subscription.status': 'active', 'subscription.lastPaymentReminderFor': { $ne: reminderKey } },
-          { $set: { 'subscription.lastPaymentReminderFor': reminderKey, 'subscription.lastPaymentReminderSentAt': new Date() } }
-        );
-        console.info('Membership payment reminder sent:', member.membershipId, reminderKey);
       } catch (emailError) {
         await markReminderFailed(claims, {
           memberId: member._id.toString(),
@@ -70,7 +52,31 @@ async function sendUpcomingPaymentReminders() {
           now: new Date(),
         });
         console.error('Membership payment reminder delivery failed:', member.membershipId, reminderKey, emailError.message);
+        continue;
       }
+
+      // Mark the shared claim sent before updating the member's legacy
+      // reminder fields. The claim is the cross-instance deduplication source.
+      const markedSent = await markReminderSent(claims, {
+        memberId: member._id.toString(),
+        reminderKey,
+        claimToken,
+        messageId: delivery?.messageId,
+        now: new Date(),
+      });
+      if (!markedSent) {
+        console.warn('Reminder email was accepted after its claim ownership expired:', member.membershipId, reminderKey);
+        continue;
+      }
+      try {
+        await members.updateOne(
+          { _id: member._id, 'subscription.status': 'active', 'subscription.lastPaymentReminderFor': { $ne: reminderKey } },
+          { $set: { 'subscription.lastPaymentReminderFor': reminderKey, 'subscription.lastPaymentReminderSentAt': new Date() } }
+        );
+      } catch (memberUpdateError) {
+        console.error('Reminder was sent, but member reminder metadata could not be updated:', member.membershipId, reminderKey, memberUpdateError.message);
+      }
+      console.info('Membership payment reminder sent:', member.membershipId, reminderKey);
     }
   } catch (error) {
     if (/BREVO_API_KEY|MEMBERSHIP_EMAIL_FROM|not configured/i.test(error.message)) {
