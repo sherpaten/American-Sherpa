@@ -149,7 +149,13 @@ async function deliverOutboxRecord(collection, id) {
   const { claimToken, record } = claimed;
 
   try {
-    const payload = decryptPayload(record.encryptedPayload);
+    let payload;
+    try {
+      payload = decryptPayload(record.encryptedPayload);
+    } catch (decryptError) {
+      decryptError.retryable = false;
+      throw decryptError;
+    }
     const delivery = await sendToBrevo(payload);
     const now = new Date();
     await collection.updateOne(
@@ -219,23 +225,27 @@ async function sendMembershipEmail({ to, subject, html, text, retryable = true }
 }
 
 async function retryMembershipEmailOutbox() {
-  const now = new Date();
-  const outbox = getDatabase().collection('membership_email_outbox');
-  const due = await outbox.find({
-    attempts: { $lt: MAX_ATTEMPTS },
-    $or: [
-      { status: 'queued', nextAttemptAt: { $lte: now } },
-      { status: 'failed', retryable: true, nextAttemptAt: { $lte: now } },
-      { status: 'sending', leaseUntil: { $lte: now } },
-    ],
-  }).sort({ nextAttemptAt: 1 }).limit(20).toArray();
+  try {
+    const now = new Date();
+    const outbox = getDatabase().collection('membership_email_outbox');
+    const due = await outbox.find({
+      attempts: { $lt: MAX_ATTEMPTS },
+      $or: [
+        { status: 'queued', nextAttemptAt: { $lte: now } },
+        { status: 'failed', retryable: true, nextAttemptAt: { $lte: now } },
+        { status: 'sending', leaseUntil: { $lte: now } },
+      ],
+    }).sort({ nextAttemptAt: 1 }).limit(20).toArray();
 
-  for (const record of due) {
-    try {
-      await deliverOutboxRecord(outbox, record._id);
-    } catch (error) {
-      console.warn('Membership email outbox retry failed:', record._id.toString(), error.message);
+    for (const record of due) {
+      try {
+        await deliverOutboxRecord(outbox, record._id);
+      } catch (error) {
+        console.warn('Membership email outbox retry failed:', record._id.toString(), error.message);
+      }
     }
+  } catch (error) {
+    console.error('Membership email outbox scheduler failed:', error);
   }
 }
 
