@@ -25,6 +25,7 @@ async function connectDatabase() {
     const users = database.collection('users');
     const memberAccessAttempts = database.collection('member_access_attempts');
     const reminderClaims = database.collection('membership_reminder_claims');
+    const emailOutbox = database.collection('membership_email_outbox');
 
     await Promise.all([
       memberAccessAttempts.createIndex(
@@ -32,6 +33,13 @@ async function connectDatabase() {
         { expireAfterSeconds: 0 }
       ),
       reminderClaims.createIndex(
+        { expiresAt: 1 },
+        { expireAfterSeconds: 0 }
+      ),
+      emailOutbox.createIndex(
+        { status: 1, nextAttemptAt: 1 }
+      ),
+      emailOutbox.createIndex(
         { expiresAt: 1 },
         { expireAfterSeconds: 0 }
       ),
