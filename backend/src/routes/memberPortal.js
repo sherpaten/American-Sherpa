@@ -4,12 +4,13 @@ const crypto = require('node:crypto');
 const jwt = require('jsonwebtoken');
 const { rateLimit } = require('express-rate-limit');
 const { ObjectId } = require('mongodb');
-const { getDatabase } = require('../config/database');
+const { getDatabase, isPhoneNormalizationReady } = require('../config/database');
 const { getJwtSecret } = require('../utils/tokens');
 const { addCalendarMonth } = require('../utils/dates');
 const { isMembershipActive } = require('../utils/membershipLifecycle');
 const { consumeRecoveryCode } = require('../utils/recoveryCodes');
 const { isValidAccessCode } = require('../utils/accessCodes');
+const { normalizePhone } = require('../utils/phoneNumbers');
 const {
   createIdentifierKey,
   getActiveThrottle,
@@ -122,12 +123,24 @@ router.post('/access', accessLimiter, async (req, res) => {
       return res.status(400).json({ success: false, message: 'Enter a valid registered email address or phone number.' });
     }
 
+    let normalizedPhone = null;
+    if (!isEmail) {
+      if (!isPhoneNormalizationReady()) {
+        return res.status(503).json({ success: false, message: 'Phone sign-in is temporarily unavailable while membership phone records are being prepared. Please sign in with your email address.' });
+      }
+      try {
+        normalizedPhone = normalizePhone(identifier);
+      } catch (phoneError) {
+        return res.status(400).json({ success: false, message: phoneError.message });
+      }
+    }
+
     const memberQuery = isEmail
       ? { email: identifier.toLowerCase() }
-      : { phone: identifier };
+      : { phoneNormalized: normalizedPhone };
 
     const accessAttempts = getDatabase().collection('member_access_attempts');
-    const identifierKey = createIdentifierKey(identifier, getJwtSecret());
+    const identifierKey = createIdentifierKey(isEmail ? identifier : normalizedPhone, getJwtSecret());
     const now = new Date();
     const activeThrottle = await getActiveThrottle(accessAttempts, identifierKey, now);
     if (activeThrottle) {
