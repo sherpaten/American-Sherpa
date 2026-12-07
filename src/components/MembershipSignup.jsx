@@ -212,7 +212,8 @@ export default function MembershipSignup({ openOnMount = false, showFloatingButt
                   <input id="membership-email" name="email" type="email" autoComplete="email" required value={form.email} onChange={updateField} placeholder="you@example.com" className="mt-1.5 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-2 text-base outline-none focus:border-[#0093B2] focus:ring-2 focus:ring-[#0093B2]/20" />
 
                   <label className="mt-3 block text-sm font-bold" htmlFor="membership-phone">Phone number</label>
-                  <input id="membership-phone" name="phone" type="tel" autoComplete="tel" required maxLength={40} value={form.phone} onChange={updateField} placeholder="Your phone number" className="mt-1.5 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-2 text-base outline-none focus:border-[#0093B2] focus:ring-2 focus:ring-[#0093B2]/20" />
+                  <input id="membership-phone" name="phone" type="tel" autoComplete="tel" required maxLength={40} value={form.phone} onChange={updateField} placeholder="10-digit US or +country code" className="mt-1.5 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-2 text-base outline-none focus:border-[#0093B2] focus:ring-2 focus:ring-[#0093B2]/20" />
+                  <p className="mt-1 text-xs text-slate-500">US numbers may be entered as 10 digits. Other countries must include + and the country code.</p>
 
                   {error && <p className="mt-3 rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-700" role="alert">{error}</p>}
 
