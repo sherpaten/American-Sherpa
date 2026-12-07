@@ -112,6 +112,31 @@ test('membership API acceptance: lifecycle, roles, QR and recovery', {
     assert.equal(renewed.currentPeriodStart,activated.currentPeriodEnd);
     assert.ok(new Date(renewed.currentPeriodEnd)>new Date(activated.currentPeriodEnd));
     await request('POST','/members/'+id+'/renew',409,admin,{paymentId:renewal.id});
+    // Two separate payments may be processed at the same time. Each successful
+    // application must add its own month; a stale write must return a conflict.
+    const extra = [];
+    for (let i = 0; i < 2; i++) {
+      const pay = (await request('POST','/members/'+id+'/payments',201,staff,{method:'cash'})).payment;
+      await request('POST','/members/'+id+'/payments/'+pay.id+'/confirm',200,admin);
+      extra.push(pay.id);
+    }
+    const concurrent = await Promise.all(extra.map(async paymentId => {
+      const response = await httpFetch(base+'/members/'+id+'/renew',{
+        method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+admin},
+        body:JSON.stringify({paymentId}),
+      });
+      const data = await response.json();
+      assert.ok([200,409].includes(response.status),JSON.stringify(data));
+      return {paymentId,status:response.status};
+    }));
+    for (const result of concurrent) {
+      if(result.status===409) await request('POST','/members/'+id+'/renew',200,admin,{paymentId:result.paymentId});
+    }
+    const {addCalendarMonth} = require('../src/utils/dates');
+    const afterConcurrent = await db.collection('members').findOne({_id:record._id});
+    assert.equal(afterConcurrent.subscription.currentPeriodEnd.toISOString(),
+      addCalendarMonth(addCalendarMonth(new Date(renewed.currentPeriodEnd))).toISOString());
+    assert.equal(afterConcurrent.payments.filter(p=>p.appliedAt).length,4);
     await request('POST','/members/'+id+'/access-code',403,staff);
     await request('POST','/member-portal/recover-id/request',200,null,{email});
     const recoveryMessage = emails.find(e=>e.subject.includes('verification code'));
@@ -125,6 +150,8 @@ test('membership API acceptance: lifecycle, roles, QR and recovery', {
     await request('POST','/member-portal/cancel',409,member.token);
     assert.equal((await qr()).member.isActive,true);
     await request('POST','/members/'+id+'/cancel/reverse',200,admin);
+    const reversed = await db.collection('members').findOne({_id:record._id});
+    assert.equal(reversed.subscription.reminderSuppressedAt,null);
     const reset = await request('POST','/members/'+id+'/access-code',200,admin);
     assert.match(reset.accessCode,/^[0-9]{6}$/);
     await request('GET','/member-portal/me',401,member.token);
@@ -132,7 +159,7 @@ test('membership API acceptance: lifecycle, roles, QR and recovery', {
     await request('POST','/members/'+id+'/deactivate',200,staff);
     assert.equal((await qr()).member.isActive,false);
     const final = await db.collection('members').findOne({_id:record._id});
-    assert.equal(final.payments.length,2);
+    assert.equal(final.payments.length,4);
     assert.ok(final.payments.every(p=>p.appliedAt));
     await request('PATCH','/auth/staff/'+staffCreated.staff.id+'/status',200,admin,{isActive:false});
     await request('POST','/members/verify-qr',401,staff,{qrToken});
