@@ -197,3 +197,22 @@ Any change to the existing licence or an exclusive rights arrangement needs an e
 - Admin guide: [`docs/admin-dashboard.md`](./admin-dashboard.md)
 
 **Handover status:** Source and documentation are being prepared for developer integration. Email code is included, but sender authentication and controlled delivery tests remain deployment tasks. Online checkout, recurring billing, final pricing/benefit decisions, POS automation and DNS changes are not included unless separately agreed.
+
+
+## Phone number normalization and migration
+
+Member phone numbers are stored with their original display value plus a canonical E.164 `phoneNormalized` value. Ten-digit local numbers are interpreted as US numbers and normalized with `+1`; international numbers must include an explicit country code (for example, `+44...`). Phone numbers must be unique across memberships.
+
+Before enabling phone-based registration or sign-in on an existing database, run the migration from the backend directory:
+
+```bash
+node scripts/migratePhoneNumbers.js
+```
+
+The default run is a dry run. It reports invalid numbers and duplicate normalized numbers and makes no member-record changes. Resolve every reported record with the restaurant owner, then run:
+
+```bash
+node scripts/migratePhoneNumbers.js --apply
+```
+
+The apply mode updates normalized values only when the entire dataset passes validation and verifies the unique sparse index. Restart the backend after a successful migration. Until all existing records are normalized, the API deliberately blocks new registrations and phone-based sign-in while continuing to allow email sign-in. Take a verified database backup before running the apply mode.
