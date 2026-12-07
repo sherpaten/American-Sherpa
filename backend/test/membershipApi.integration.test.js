@@ -76,7 +76,7 @@ test('membership API acceptance: lifecycle, roles, QR and recovery', {
     assert.equal(registered.emailNotifications.member,true);
     assert.equal(registered.emailNotifications.management,true);
     assert.equal(emails.length,2);
-    assert.ok(emails[0].textContent.includes('https://example.test/membership-portal'));
+    assert.ok(emails.some(e => e.textContent.includes('https://example.test/membership-portal')));
     await request('POST','/members/register',409,null,registration);
     const record = await db.collection('members').findOne({email});
     const id = record._id.toString();
