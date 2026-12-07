@@ -1038,7 +1038,9 @@ router.post(
       const result = await members.updateOne(
         {
           _id: memberId,
+          status: 'active',
           'subscription.status': 'active',
+          'subscription.currentPeriodEnd': member.subscription.currentPeriodEnd,
           'subscription.cancellationRequestedAt': null,
           payments: {
             $elemMatch: {
@@ -1113,13 +1115,16 @@ router.post('/:memberId/cancel/reverse', authenticateToken, requireRole('admin')
     }
 
     const result = await members.updateOne(
-      { _id: memberId, 'subscription.status': 'cancellation_scheduled' },
+      { _id: memberId, status: 'cancellation_scheduled', 'subscription.status': 'cancellation_scheduled',
+        'subscription.currentPeriodEnd': member.subscription.currentPeriodEnd,
+        'subscription.cancellationEffectiveAt': member.subscription.cancellationEffectiveAt },
       { $set: {
         status: 'active',
         'subscription.status': 'active',
         'subscription.cancellationRequestedAt': null,
         'subscription.cancellationEffectiveAt': null,
         'subscription.cancellationRequestedBy': null,
+        'subscription.reminderSuppressedAt': null,
         updatedAt: now,
       } }
     );
@@ -1183,7 +1188,7 @@ router.post(
           _id: memberId,
           status: 'active',
           'subscription.status': 'active',
-          'subscription.currentPeriodEnd': { $gt: requestedAt },
+          'subscription.currentPeriodEnd': { $eq: member.subscription.currentPeriodEnd, $gt: requestedAt },
           'subscription.cancellationRequestedAt': null,
         },
         {
