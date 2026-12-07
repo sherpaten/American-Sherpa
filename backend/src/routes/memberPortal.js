@@ -279,7 +279,7 @@ router.post('/cancel', requireMember, async (req, res) => {
         _id: member._id,
         status: 'active',
         'subscription.status': 'active',
-        'subscription.currentPeriodEnd': { $gt: requestedAt },
+        'subscription.currentPeriodEnd': { $eq: member.subscription.currentPeriodEnd, $gt: requestedAt },
         'subscription.cancellationRequestedAt': null,
       },
       { $set: {
