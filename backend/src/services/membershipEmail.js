@@ -240,9 +240,9 @@ async function retryMembershipEmailOutbox() {
     const due = await outbox.find({
       attempts: { $lt: MAX_ATTEMPTS },
       $or: [
-        { status: 'queued', nextAttemptAt: { $lte: now } },
+        { status: 'queued', retryable: true, nextAttemptAt: { $lte: now } },
         { status: 'failed', retryable: true, nextAttemptAt: { $lte: now } },
-        { status: 'sending', leaseUntil: { $lte: now } },
+        { status: 'sending', retryable: true, leaseUntil: { $lte: now } },
       ],
     }).sort({ nextAttemptAt: 1 }).limit(20).toArray();
 
