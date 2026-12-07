@@ -86,6 +86,7 @@ async function sendToBrevo(payload) {
 
   const response = await fetch('https://api.brevo.com/v3/smtp/email', {
     method: 'POST',
+    signal: AbortSignal.timeout(30_000),
     headers: {
       'api-key': config.apiKey,
       'Content-Type': 'application/json',
@@ -116,18 +117,30 @@ async function sendToBrevo(payload) {
   };
 }
 
-async function claimOutboxRecord(collection, id, now = new Date()) {
+function retryFilter(now) {
+  return {
+    allowRetry: true,
+    attempts: { $lt: MAX_ATTEMPTS },
+    $or: [
+      { status: 'queued', retryable: true, nextAttemptAt: { $lte: now } },
+      { status: 'failed', retryable: true, nextAttemptAt: { $lte: now } },
+      { status: 'sending', retryable: true, leaseUntil: { $lte: now } },
+    ],
+  };
+}
+
+function manualRetryFilter(id, now = new Date()) {
+  return { _id: id, status: 'failed', allowRetry: true,
+    encryptedPayload: { $exists: true }, expiresAt: { $gt: now } };
+}
+
+async function claimOutboxRecord(collection, id, now = new Date(), initial = false) {
   const claimToken = crypto.randomUUID();
-  const result = await collection.updateOne(
-    {
-      _id: id,
-      attempts: { $lt: MAX_ATTEMPTS },
-      $or: [
-        { status: 'queued', retryable: true, nextAttemptAt: { $lte: now } },
-        { status: 'failed', retryable: true, nextAttemptAt: { $lte: now } },
-        { status: 'sending', retryable: true, leaseUntil: { $lte: now } },
-      ],
-    },
+  const filter = initial
+    ? { _id: id, status: 'queued', attempts: 0 }
+    : { _id: id, ...retryFilter(now) };
+  const record = await collection.findOneAndUpdate(
+    filter,
     {
       $set: {
         status: 'sending',
@@ -137,61 +150,62 @@ async function claimOutboxRecord(collection, id, now = new Date()) {
         updatedAt: now,
       },
       $inc: { attempts: 1 },
-    }
+    },
+    { returnDocument: 'after' }
   );
-  if (result.modifiedCount !== 1) return null;
-  return { claimToken, record: await collection.findOne({ _id: id, claimToken }) };
+  return record ? { claimToken, record } : null;
 }
 
-async function deliverOutboxRecord(collection, id) {
-  const claimed = await claimOutboxRecord(collection, id);
-  if (!claimed) return null;
+async function deliverOutboxRecord(collection, id, initial = false) {
+  const claimed = await claimOutboxRecord(collection, id, new Date(), initial);
+  if (!claimed) {
+    if (initial) throw new Error('Initial email delivery could not be claimed.');
+    return null;
+  }
   const { claimToken, record } = claimed;
-
+  const ownership = { _id: id, status: 'sending', claimToken };
+  let delivery;
   try {
     let payload;
     try {
       payload = decryptPayload(record.encryptedPayload);
-    } catch (decryptError) {
-      decryptError.retryable = false;
-      throw decryptError;
+    } catch (error) {
+      error.retryable = false;
+      throw error;
     }
-    const delivery = await sendToBrevo(payload);
-    const now = new Date();
-    await collection.updateOne(
-      { _id: id, status: 'sending', claimToken },
-      {
-        $set: {
-          status: 'sent',
-          retryable: false,
-          providerMessageId: delivery.messageId || null,
-          from: delivery.from,
-          replyTo: delivery.replyTo,
-          sentAt: now,
-          updatedAt: now,
-        },
-        $unset: { leaseUntil: '', claimToken: '', nextAttemptAt: '', lastError: '' },
-      }
-    );
-    return { ...delivery, trackingId: id.toString() };
+    delivery = await sendToBrevo(payload);
   } catch (error) {
     const now = new Date();
-    const retryable = record.retryable && error.retryable !== false && record.attempts < MAX_ATTEMPTS;
-    await collection.updateOne(
-      { _id: id, status: 'sending', claimToken },
-      {
-        $set: {
-          status: 'failed',
-          retryable,
-          nextAttemptAt: retryable ? new Date(now.getTime() + getRetryDelayMs(record.attempts)) : null,
-          lastError: String(error.message || error).slice(0, 500),
-          updatedAt: now,
-        },
-        $unset: { leaseUntil: '', claimToken: '' },
-      }
-    );
+    const retryable = record.allowRetry === true && record.retryable && error.retryable !== false && record.attempts < MAX_ATTEMPTS;
+    await collection.updateOne(ownership, {
+      $set: {
+        status: 'failed',
+        retryable,
+        nextAttemptAt: retryable ? new Date(now.getTime() + getRetryDelayMs(record.attempts)) : null,
+        lastError: String(error.message || error).slice(0, 500),
+        updatedAt: now,
+      },
+      $unset: { leaseUntil: '', claimToken: '', ...(record.allowRetry !== true ? { encryptedPayload: '' } : {}) },
+    });
     throw error;
   }
+  // A database failure after provider acceptance is not a confirmed send failure.
+  // Leave the lease for reconciliation rather than immediately retrying.
+  const now = new Date();
+  const marked = await collection.updateOne(ownership, {
+    $set: {
+      status: 'sent',
+      retryable: false,
+      providerMessageId: delivery.messageId || null,
+      from: delivery.from,
+      replyTo: delivery.replyTo,
+      sentAt: now,
+      updatedAt: now,
+    },
+    $unset: { leaseUntil: '', claimToken: '', nextAttemptAt: '', lastError: '', encryptedPayload: '' },
+  });
+  if (marked.modifiedCount !== 1) throw new Error('Provider accepted email, but delivery tracking could not be confirmed.');
+  return { ...delivery, trackingId: id.toString() };
 }
 
 async function sendMembershipEmail({ to, subject, html, text, retryable = true }) {
@@ -212,16 +226,17 @@ async function sendMembershipEmail({ to, subject, html, text, retryable = true }
     subject,
     encryptedPayload,
     status: 'queued',
+    allowRetry: retryable !== false,
     retryable: retryable !== false,
     attempts: 0,
     maxAttempts: MAX_ATTEMPTS,
-    nextAttemptAt: now,
+    nextAttemptAt: new Date(now.getTime() + CLAIM_LEASE_MS),
     createdAt: now,
     updatedAt: now,
     expiresAt: new Date(now.getTime() + OUTBOX_TTL_MS),
   });
 
-  return deliverOutboxRecord(outbox, inserted.insertedId);
+  return deliverOutboxRecord(outbox, inserted.insertedId, true);
 }
 
 let currentRetryPromise = null;
@@ -243,14 +258,7 @@ function retryMembershipEmailOutbox() {
       { $set: { status: 'failed', retryable: false, nextAttemptAt: null, lastError: 'Final delivery attempt lease expired before status could be confirmed.', updatedAt: now }, $unset: { leaseUntil: '', claimToken: '' } }
     );
 
-    const due = await outbox.find({
-      attempts: { $lt: MAX_ATTEMPTS },
-      $or: [
-        { status: 'queued', retryable: true, nextAttemptAt: { $lte: now } },
-        { status: 'failed', retryable: true, nextAttemptAt: { $lte: now } },
-        { status: 'sending', retryable: true, leaseUntil: { $lte: now } },
-      ],
-    }).sort({ nextAttemptAt: 1 }).limit(20).toArray();
+    const due = await outbox.find(retryFilter(now)).sort({ nextAttemptAt: 1 }).limit(20).toArray();
 
     for (const record of due) {
       try {
@@ -290,6 +298,9 @@ module.exports = {
   encryptPayload,
   decryptPayload,
   getRetryDelayMs,
+  retryFilter,
+  manualRetryFilter,
+  deliverOutboxRecord,
   retryMembershipEmailOutbox,
   startMembershipEmailRetryScheduler,
   stopMembershipEmailRetryScheduler,
