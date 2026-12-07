@@ -10,16 +10,11 @@ const { addCalendarMonth } = require('../utils/dates');
 const { isMembershipActive } = require('../utils/membershipLifecycle');
 const { consumeRecoveryCode } = require('../utils/recoveryCodes');
 const { isValidAccessCode } = require('../utils/accessCodes');
-const {
-  createIdentifierKey,
-  getActiveThrottle,
-  recordFailedAttempt,
-  clearFailedAttempts,
-  getRetryAfterSeconds,
-} = require('../utils/memberAccessThrottle');
+const { createMemberAccessKey, reserveAccessAttempt, finishAccessAttempt } = require('../utils/memberAccessThrottle');
 const { sendMembershipEmail, getEmailConfig, DEFAULT_CONTACT_EMAIL } = require('../services/membershipEmail');
 
 const router = express.Router();
+const DUMMY_ACCESS_HASH = bcrypt.hashSync(crypto.randomBytes(32).toString('hex'), 12);
 const accessLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 5,
@@ -126,27 +121,32 @@ router.post('/access', accessLimiter, async (req, res) => {
       ? { email: identifier.toLowerCase() }
       : { phone: identifier };
 
-    const accessAttempts = getDatabase().collection('member_access_attempts');
-    const identifierKey = createIdentifierKey(identifier, getJwtSecret());
-    const now = new Date();
-    const activeThrottle = await getActiveThrottle(accessAttempts, identifierKey, now);
-    if (activeThrottle) {
-      const retryAfterSeconds = getRetryAfterSeconds(activeThrottle.nextAllowedAt, now);
-      res.set('Retry-After', String(retryAfterSeconds));
+    const database = getDatabase();
+    // Legacy duplicate phone records must not select an arbitrary account.
+    const matches = await database.collection('members').find(memberQuery).limit(2).toArray();
+    const member = matches.length === 1 ? matches[0] : null;
+    const accessAttempts = database.collection('member_access_attempts');
+    const key = createMemberAccessKey(member, identifier, getJwtSecret());
+    const attempt = await reserveAccessAttempt(accessAttempts, key);
+    if (!attempt.allowed) {
+      res.set('Retry-After', String(attempt.retryAfterSeconds));
       return res.status(429).json({
         success: false,
-        message: `Too many unsuccessful sign-in attempts. Please wait ${retryAfterSeconds} seconds and try again.`,
-        retryAfterSeconds,
+        message: `Too many sign-in attempts. Please wait ${attempt.retryAfterSeconds} seconds and try again.`,
+        retryAfterSeconds: attempt.retryAfterSeconds,
       });
     }
 
-    const member = await getDatabase().collection('members').findOne(memberQuery);
-    if (!member || !member.accessCodeHash || !(await bcrypt.compare(accessCode, member.accessCodeHash))) {
-      await recordFailedAttempt(accessAttempts, identifierKey, now);
+    const codeMatches = await bcrypt.compare(accessCode, member?.accessCodeHash || DUMMY_ACCESS_HASH);
+    const authenticated = Boolean(member?.accessCodeHash && codeMatches);
+    const completed = await finishAccessAttempt(accessAttempts, key, attempt, authenticated);
+    if (!completed) {
+      return res.status(429).json({ success: false, message: 'Sign-in attempt expired. Please try again.' });
+    }
+    if (!authenticated) {
       return res.status(401).json({ success: false, message: 'Email/phone number or access code is incorrect.' });
     }
 
-    await clearFailedAttempts(accessAttempts, identifierKey);
     return res.json({ success: true, token: createMemberToken(member), member: safeMember(member) });
   } catch (error) {
     console.error('Member portal sign-in error:', error);
