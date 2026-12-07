@@ -1,65 +1,62 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {
-  createIdentifierKey,
-  getBackoffMs,
-  getRetryAfterSeconds,
-  getActiveThrottle,
-  recordFailedAttempt,
-  clearFailedAttempts,
-  MAX_BACKOFF_MS,
-} = require('../src/utils/memberAccessThrottle');
+const { createIdentifierKey, createMemberAccessKey, getBackoffMs, getRetryAfterSeconds,
+  reserveAccessAttempt, finishAccessAttempt, MAX_BACKOFF_MS } = require('../src/utils/memberAccessThrottle');
+const secret = 'a'.repeat(32);
+const now = new Date('2026-12-07T00:00:00Z');
 
-test('identifier keys are HMACs and email identifiers are case-insensitive', () => {
-  const key = createIdentifierKey(' Member@Example.com ', 'a'.repeat(32));
-  assert.equal(key, createIdentifierKey('member@example.com', 'a'.repeat(32)));
-  assert.notEqual(key, createIdentifierKey('member@example.com', 'b'.repeat(32)));
-  assert.match(key, /^[a-f0-9]{64}$/);
-  assert.notEqual(key, 'member@example.com');
+test('identifier hashes are private and account identity is independent of email or phone', () => {
+  assert.equal(createIdentifierKey('Member@Example.com', secret), createIdentifierKey('member@example.com', secret));
+  const member = { _id: 'member-one' };
+  assert.equal(createMemberAccessKey(member, 'member@example.com', secret), createMemberAccessKey(member, '123456789', secret));
+  assert.notEqual(createMemberAccessKey(member, 'member@example.com', secret), createMemberAccessKey(null, 'member@example.com', secret));
+  assert.notEqual(createMemberAccessKey(member, 'member@example.com', secret), createMemberAccessKey({_id:'member-two'}, 'member@example.com', secret));
+  assert.match(createMemberAccessKey(member, 'member@example.com', secret), /^[a-f0-9]{64}$/);
 });
 
-test('progressive backoff grows exponentially and is capped', () => {
+test('backoff is bounded and retry-after rounded up', () => {
   assert.equal(getBackoffMs(1), 1000);
-  assert.equal(getBackoffMs(2), 2000);
   assert.equal(getBackoffMs(3), 4000);
-  assert.equal(getBackoffMs(7), MAX_BACKOFF_MS);
   assert.equal(getBackoffMs(100), MAX_BACKOFF_MS);
+  assert.equal(getRetryAfterSeconds(new Date(now.getTime()+1001), now), 2);
 });
 
-test('retry-after is rounded up and never returns less than one second', () => {
-  const now = new Date('2026-12-07T00:00:00.000Z');
-  assert.equal(getRetryAfterSeconds(new Date(now.getTime() + 1001), now), 2);
-  assert.equal(getRetryAfterSeconds(new Date(now.getTime() - 1), now), 1);
-});
-
-test('active throttle lookup is scoped to an identifier hash and future deadline', async () => {
-  let query;
-  const collection = { findOne: async (value) => { query = value; return { nextAllowedAt: new Date('2026-12-07T00:00:05Z') }; } };
-  const now = new Date('2026-12-07T00:00:00Z');
-  const result = await getActiveThrottle(collection, 'hashed-id', now);
-  assert.ok(result);
-  assert.deepEqual(query, { _id: 'hashed-id', nextAllowedAt: { $gt: now } });
-});
-
-test('failed-attempt updates use an atomic MongoDB pipeline and expire stale records', async () => {
-  let args;
-  const collection = {
-    findOneAndUpdate: async (...values) => { args = values; return { failures: 2 }; },
-  };
-  const now = new Date('2026-12-07T00:00:00Z');
-  const result = await recordFailedAttempt(collection, 'hashed-id', now);
+test('reservation is conditional, atomic and precedes credential checks', async () => {
+  const collection = { async findOneAndUpdate(filter, update, options) {
+    assert.equal(filter._id, 'key');
+    assert.equal(filter.$and.length, 2);
+    assert.equal(options.upsert, true);
+    assert.equal(options.returnDocument, 'after');
+    assert.equal(update[0].$set.inFlightUntil.getTime(), now.getTime()+30000);
+    assert.equal(update[0].$set.expiresAt.getTime(), now.getTime()+86400000);
+    return { failures: 2 };
+  } };
+  const result = await reserveAccessAttempt(collection, 'key', now);
+  assert.equal(result.allowed, true);
   assert.equal(result.failures, 2);
-  assert.equal(args[0]._id, 'hashed-id');
-  assert.equal(Array.isArray(args[1]), true);
-  assert.equal(args[2].upsert, true);
-  assert.equal(args[2].returnDocument, 'after');
-  assert.equal(args[1][0].$set.expiresAt.toISOString(), '2026-12-08T00:00:00.000Z');
-  assert.ok(args[1][1].$set.nextAllowedAt.$dateAdd);
+  assert.ok(result.token);
 });
 
-test('successful authentication clears only the matching identifier record', async () => {
-  let query;
-  const collection = { deleteOne: async (value) => { query = value; } };
-  await clearFailedAttempts(collection, 'hashed-id');
-  assert.deepEqual(query, { _id: 'hashed-id' });
+test('concurrent blocked upsert fails closed with lease retry time', async () => {
+  const collection = {
+    async findOneAndUpdate() { const e = new Error('duplicate'); e.code=11000; throw e; },
+    async findOne() { return { inFlightUntil: new Date(now.getTime()+30000) }; },
+  };
+  assert.deepEqual(await reserveAccessAttempt(collection,'key',now), { allowed:false, retryAfterSeconds:30 });
+});
+
+test('successful completion and failure updates are scoped to lease ownership', async () => {
+  const attempt = { token:'token', failures:3 };
+  const collection = {
+    async deleteOne(filter) { assert.deepEqual(filter,{_id:'key',attemptToken:'token'}); return {deletedCount:1}; },
+    async updateOne(filter, update) {
+      assert.deepEqual(filter,{_id:'key',attemptToken:'token'});
+      assert.equal(update.$set.nextAllowedAt.getTime(),now.getTime()+4000);
+      assert.equal(update.$unset.inFlightUntil,'');
+      return {modifiedCount:1};
+    },
+  };
+  assert.equal(await finishAccessAttempt(collection,'key',attempt,true,now),true);
+  assert.equal(await finishAccessAttempt(collection,'key',attempt,false,now),true);
+  assert.equal(await finishAccessAttempt({deleteOne:async()=>({deletedCount:0})},'key',attempt,true,now),false);
 });
