@@ -374,6 +374,44 @@ router.get('/email-deliveries', authenticateToken, requireRole('admin', 'staff')
   }
 });
 
+router.post('/email-deliveries/:deliveryId/retry', authenticateToken, requireRole('admin'), async (req, res) => {
+  try {
+    if (!ObjectId.isValid(req.params.deliveryId)) {
+      return res.status(400).json({ success: false, message: 'Invalid email delivery ID.' });
+    }
+    const now = new Date();
+    const result = await getDatabase().collection('membership_email_outbox').updateOne(
+      { _id: new ObjectId(req.params.deliveryId), status: 'failed' },
+      {
+        $set: {
+          status: 'queued',
+          retryable: true,
+          attempts: 0,
+          nextAttemptAt: now,
+          updatedAt: now,
+        },
+        $unset: {
+          lastError: '',
+          lastAttemptAt: '',
+          providerMessageId: '',
+          sentAt: '',
+          from: '',
+          replyTo: '',
+          claimToken: '',
+          leaseUntil: '',
+        },
+      }
+    );
+    if (result.modifiedCount !== 1) {
+      return res.status(409).json({ success: false, message: 'Only a failed email delivery can be retried.' });
+    }
+    return res.status(202).json({ success: true, message: 'Email delivery queued for retry.' });
+  } catch (error) {
+    console.error('Membership email retry request error:', error);
+    return res.status(500).json({ success: false, message: 'Unable to queue email delivery retry.' });
+  }
+});
+
 // ========================================
 // MEMBER LIST - ADMIN AND STAFF
 // ========================================
