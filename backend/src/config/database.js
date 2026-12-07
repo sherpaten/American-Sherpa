@@ -23,8 +23,13 @@ async function connectDatabase() {
 
     const members = database.collection('members');
     const users = database.collection('users');
+    const memberAccessAttempts = database.collection('member_access_attempts');
 
     await Promise.all([
+      memberAccessAttempts.createIndex(
+        { expiresAt: 1 },
+        { expireAfterSeconds: 0 }
+      ),
       members.createIndex(
         { membershipId: 1 },
         { unique: true }
