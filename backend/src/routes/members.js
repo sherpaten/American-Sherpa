@@ -6,13 +6,14 @@ const { ObjectId } = require('mongodb');
 const jwt = require('jsonwebtoken');
 const { getJwtSecret } = require('../utils/tokens');
 
-const { getDatabase } = require('../config/database');
+const { getDatabase, isPhoneNormalizationReady } = require('../config/database');
 const {
   getMembershipPlan,
   getPublicMembershipPlans,
 } = require('../config/membershipPlans');
 const { addCalendarMonth } = require('../utils/dates');
 const { generateAccessCode } = require('../utils/accessCodes');
+const { normalizePhone } = require('../utils/phoneNumbers');
 const { hasExpectedPaymentPurpose } = require('../utils/paymentPurpose');
 const { isMembershipActive } = require('../utils/membershipLifecycle');
 const { sendMembershipEmail, DEFAULT_CONTACT_EMAIL } = require('../services/membershipEmail');
@@ -131,6 +132,17 @@ router.post('/register', registrationLimiter, async (req, res) => {
       });
     }
 
+    if (!isPhoneNormalizationReady()) {
+      return res.status(503).json({ success: false, message: 'Membership phone records are being prepared. Please try registration again later.' });
+    }
+
+    let normalizedPhone;
+    try {
+      normalizedPhone = normalizePhone(phone);
+    } catch (phoneError) {
+      return res.status(400).json({ success: false, message: phoneError.message });
+    }
+
     const normalizedEmail = email.trim().toLowerCase();
 
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
@@ -163,6 +175,11 @@ router.post('/register', registrationLimiter, async (req, res) => {
       });
     }
 
+    const existingPhone = await members.findOne({ phoneNormalized: normalizedPhone });
+    if (existingPhone) {
+      return res.status(409).json({ success: false, message: 'A member with this phone number already exists.' });
+    }
+
     const now = new Date();
     const membershipId = `RT-${now.getFullYear()}-${crypto
       .randomBytes(4)
@@ -174,6 +191,7 @@ router.post('/register', registrationLimiter, async (req, res) => {
       fullName: fullName.trim(),
       email: normalizedEmail,
       phone: phone.trim(),
+      phoneNormalized: normalizedPhone,
       plan: {
         id: plan.id,
         name: plan.name,
@@ -295,7 +313,9 @@ router.post('/register', registrationLimiter, async (req, res) => {
     if (error.code === 11000) {
       return res.status(409).json({
         success: false,
-        message: 'A member with this email already exists.',
+        message: error.keyPattern?.phoneNormalized
+          ? 'A member with this phone number already exists.'
+          : 'A member with this email already exists.',
       });
     }
 
@@ -1168,7 +1188,24 @@ router.patch('/:memberId', authenticateToken, requireRole('admin', 'staff'), asy
       if (typeof phone !== 'string' || !phone.trim() || phone.trim().length > 40) {
         return res.status(400).json({ success: false, message: 'A valid phone number is required.' });
       }
+      if (!isPhoneNormalizationReady()) {
+        return res.status(503).json({ success: false, message: 'Phone number migration is required before phone details can be changed.' });
+      }
+      let normalizedPhone;
+      try {
+        normalizedPhone = normalizePhone(phone);
+      } catch (phoneError) {
+        return res.status(400).json({ success: false, message: phoneError.message });
+      }
+      const duplicatePhone = await getDatabase().collection('members').findOne({
+        phoneNormalized: normalizedPhone,
+        _id: { $ne: new ObjectId(req.params.memberId) },
+      });
+      if (duplicatePhone) {
+        return res.status(409).json({ success: false, message: 'That phone number is already assigned to another member.' });
+      }
       updates.phone = phone.trim();
+      updates.phoneNormalized = normalizedPhone;
     }
     if (!Object.keys(updates).length) {
       return res.status(400).json({ success: false, message: 'No editable member details were provided.' });
@@ -1181,7 +1218,7 @@ router.patch('/:memberId', authenticateToken, requireRole('admin', 'staff'), asy
     if (result.matchedCount !== 1) return res.status(404).json({ success: false, message: 'Member not found.' });
     return res.json({ success: true, message: 'Member details updated.' });
   } catch (error) {
-    if (error.code === 11000) return res.status(409).json({ success: false, message: 'That email address is already assigned to another member.' });
+    if (error.code === 11000) return res.status(409).json({ success: false, message: error.keyPattern?.phoneNormalized ? 'That phone number is already assigned to another member.' : 'That email address is already assigned to another member.' });
     console.error('Member update error:', error);
     return res.status(500).json({ success: false, message: 'Unable to update member details.' });
   }
