@@ -33,3 +33,7 @@ backend/node_modules/
 backend/.env
 backend/.env.*
 !backend/.env.example
+
+# Generated membership-only delivery package
+/membership-package/export/
+/membership-package/RipTides-Membership.zip

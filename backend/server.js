@@ -14,9 +14,7 @@ const {
 } = require('./src/config/database');
 const { isDatabaseReady } = require('./src/utils/healthChecks');
 
-const memberRoutes = require('./src/routes/members');
-const authRoutes = require('./src/routes/auth');
-const memberPortalRoutes = require('./src/routes/memberPortal');
+const { mountMembershipRoutes } = require('./src/membership');
 const {
   startMembershipReminderScheduler,
   stopMembershipReminderScheduler,
@@ -52,9 +50,7 @@ app.use(createCorsPolicy(allowedOrigins));
 
 app.use(express.json());
 
-app.use('/api/members', memberRoutes);
-app.use('/api/member-portal', memberPortalRoutes);
-app.use('/api/auth', authRoutes);
+mountMembershipRoutes(app);
 
 app.get('/api/health/live', (req, res) => {
   return res.json({

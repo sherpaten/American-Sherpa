@@ -17,6 +17,8 @@ Use an agreed, tested main-branch commit as the release baseline; record its SHA
 
 ## 2. Files and integration points
 
+Start in `membership-package/README.md`. From the full repository, run `node membership-package/export.mjs` to generate a standalone membership source snapshot with its own frontend router, backend, lockfiles, tests and guides. The frontend entry point is `src/membership/routes.jsx`; the backend mount is `backend/src/membership/index.js`. The original website uses both. Generated exports do not include the exporter itself; use the full repository to regenerate a later version.
+
 | Component | Location |
 |---|---|
 | Registration page | `src/pages/Membership.jsx`, `src/components/MembershipSignup.jsx` |

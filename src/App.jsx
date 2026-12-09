@@ -11,6 +11,7 @@ import Footer from './components/Footer';
 import BookingModal from './components/BookingModal';
 
 import Home from './pages/Home';
+import { membershipRoutes } from './membership/routes';
 
 // Lazy-load secondary pages so the initial bundle stays smaller.
 const About = lazy(() => import('./pages/About'));
@@ -18,9 +19,6 @@ const Menu = lazy(() => import('./pages/Menu'));
 const Events = lazy(() => import('./pages/Events'));
 const Contact = lazy(() => import('./pages/Contact'));
 const Merchandise = lazy(() => import('./pages/Merchandise'));
-const Admin = lazy(() => import('./pages/Admin'));
-const MembershipPortal = lazy(() => import('./pages/MembershipPortal'));
-const Membership = lazy(() => import('./pages/Membership'));
 
 function PageFallback() {
   return (
@@ -77,9 +75,9 @@ function AppContent() {
             <Route path="/events" element={<Events />} />
             <Route path="/contact" element={<Contact />} />
             <Route path="/merchandise" element={<Merchandise />} />
-            <Route path="/admin" element={<Admin />} />
-            <Route path="/membership" element={<Membership />} />
-            <Route path="/membership-portal" element={<MembershipPortal />} />
+            {membershipRoutes.map(({ path, Component }) => (
+              <Route key={path} path={path} element={<Component />} />
+            ))}
           </Routes>
         </Suspense>
       </main>

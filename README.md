@@ -2,6 +2,10 @@
 
 This repository contains the RipTides membership frontend and the Express backend that also serves the existing reservation-AI endpoint.
 
+## Membership package — start here
+
+For receiving developers, open [membership-package/README.md](membership-package/README.md). Generate a separate source snapshot with `node membership-package/export.mjs` from a clean release checkout. The existing frontend and API use shared membership entry points; the export uses those same modules.
+
 ## Production architecture
 
 - Frontend: React 19, Vite, React Router 7.
