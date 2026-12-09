@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [feature/customer-membership-portal]
+    branches: [main, feature/customer-membership-portal]
 
 jobs:
   frontend:
@@ -17,6 +17,23 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      - name: Export membership-only source
+        run: node membership-package/export.mjs
+      - name: Archive source before installing dependencies
+        run: |
+          cd membership-package/export
+          zip -qr ../RipTides-Membership.zip .
+      - name: Build exported membership frontend
+        run: |
+          npm ci --prefix membership-package/export
+          npm run build --prefix membership-package/export
+      - name: Upload membership source package
+        uses: actions/upload-artifact@v4
+        with:
+          name: RipTides-Membership-Source
+          path: membership-package/RipTides-Membership.zip
+          if-no-files-found: error
+          retention-days: 30
 
   backend:
     runs-on: ubuntu-latest
@@ -42,6 +59,14 @@ jobs:
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
       - run: npm test
+        env:
+          RUN_MONGO_INTEGRATION: '1'
+      - name: Export and test standalone backend
+        working-directory: .
+        run: |
+          node membership-package/export.mjs
+          npm ci --prefix membership-package/export/backend
+          npm test --prefix membership-package/export/backend
         env:
           RUN_MONGO_INTEGRATION: '1'
       - name: Syntax-check membership backend files
