@@ -28,7 +28,7 @@ jobs:
           npm ci --prefix membership-package/export
           npm run build --prefix membership-package/export
       - name: Upload membership source package
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: RipTides-Membership-Source
           path: membership-package/RipTides-Membership.zip
