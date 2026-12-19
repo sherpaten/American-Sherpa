@@ -327,6 +327,7 @@ router.post('/cancel', requireMember, async (req, res) => {
   }
 });
 
+router.use('/recover-pin', require('./pinRecovery'));
 router.use('/community', require('./memberCommunity').createMemberCommunityRouter(requireMember));
 
 module.exports = router;

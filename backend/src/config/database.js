@@ -28,6 +28,7 @@ async function connectDatabase() {
     const emailOutbox = database.collection('membership_email_outbox');
 
     await Promise.all([
+      database.collection('member_pin_recovery').createIndex({ purgeAt: 1 }, { expireAfterSeconds: 0 }),
       database.collection('membership_music_events').createIndex({ date: 1, time: 1, _id: 1 }),
       database.collection('membership_messages').createIndex({ memberId: 1, createdAt: -1, _id: -1 }),
       database.collection('membership_messages').createIndex({ createdAt: -1, _id: -1 }),

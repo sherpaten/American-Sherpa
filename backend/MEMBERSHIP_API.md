@@ -40,8 +40,15 @@ These prices are tentative and must be approved by the restaurant before public 
 | POST | `/api/member-portal/cancel` | Member token | Request cancellation |
 | POST | `/api/member-portal/recover-id/request` | Public, rate-limited | Request email verification code for membership ID recovery |
 | POST | `/api/member-portal/recover-id/verify` | Public, rate-limited | Verify recovery code and return membership ID |
+| POST | `/api/member-portal/recover-pin/request` | Public, rate-limited | Send an email PIN reset verification code |
+| POST | `/api/member-portal/recover-pin/reset` | Public, rate-limited | Redeem the verification code and set a new six-digit PIN |
 
 New registrations and administrator-issued resets use randomly generated six-digit numeric access codes. Existing four-digit codes remain valid until the member's code is reset; the sign-in endpoint accepts either four or six digits during this migration. Codes are stored as bcrypt hashes, and raw codes are only returned at issuance. The member portal applies IP-based rate limits; review deployment proxy/IP configuration and consider stronger verification before a high-volume public launch.
+
+### Forgotten member PIN
+Request: `POST /api/member-portal/recover-pin/request` with `{email}`. The public success response does not confirm whether an account exists. Email sending is asynchronous and requires the existing Brevo API key and authenticated sender; if not configured, the request returns HTTP 503. The member may instead ask management for the existing authorized manual reset.
+
+Reset: `POST /api/member-portal/recover-pin/reset` with `{email, code, newPin}`. The six-digit email code expires in ten minutes and is single-use, with at most five guesses per challenge. Per-account resend cooldown (one minute) and a three-request/15-minute window are enforced in MongoDB; separate IP rate limits also apply. The new six-digit PIN must not be an obvious sequence or repeated pattern. The previous PIN and sessions stop working. Existing payment, membership ID and plan data are unchanged. The recovery collection uses a TTL index on `purgeAt`.
 
 ## Admin and Staff operations
 

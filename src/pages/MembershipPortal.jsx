@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { MemberQuickLinks, MemberMusic, MemberMessages } from '../components/MemberCommunity';
+import PinRecovery from '../components/PinRecovery';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000').replace(/\/$/, '');
 const TOKEN_KEY = 'riptides_member_token';
@@ -177,6 +178,7 @@ export default function MembershipPortal() {
   const [token, setToken] = useState(() => sessionStorage.getItem(TOKEN_KEY) || '');
   const [member, setMember] = useState(null);
   const [identifier, setIdentifier] = useState('');
+  const [recoveringPin, setRecoveringPin] = useState(false);
   const [accessCode, setAccessCode] = useState('');
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
@@ -200,7 +202,7 @@ export default function MembershipPortal() {
   }, [token]);
 
   async function signIn(event) {
-    event.preventDefault(); setBusy(true); setError('');
+    event.preventDefault(); setBusy(true); setError(''); setNotice('');
     try {
       const data = await request('/api/member-portal/access', {
         method: 'POST',
@@ -239,17 +241,21 @@ export default function MembershipPortal() {
         </div>
         {!member ? (
           <div className="mt-6 rounded-3xl bg-white p-6 shadow-lg sm:p-8">
+            {recoveringPin ? <PinRecovery request={request} initialEmail={identifier.includes('@') ? identifier : ''} onBack={() => setRecoveringPin(false)} onComplete={(email, message) => { setIdentifier(email); setAccessCode(''); setRecoveringPin(false); setError(''); setNotice(message); }} /> : <>
             <h2 className="text-xl font-black">Member sign in</h2>
             <p className="mt-2 text-base text-slate-600">Use the email address or phone number registered to your membership, along with your access code.</p>
             <form onSubmit={signIn}>
             <label className="mt-6 block text-base font-bold" htmlFor="member-identifier">Email address or phone number</label>
             <input id="member-identifier" required autoComplete="username" value={identifier} onChange={(e) => setIdentifier(e.target.value)} placeholder="Email address or phone number" className="mt-2 w-full rounded-xl border border-slate-300 px-4 py-3" />
-            <label className="mt-4 block text-base font-bold" htmlFor="member-code">Private access code</label>
-            <input id="member-code" required type="text" inputMode="numeric" pattern="(?:[0-9]{4}|[0-9]{6})" minLength={4} maxLength={6} autoComplete="one-time-code" value={accessCode} onChange={(e) => setAccessCode(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="4- or 6-digit code" className="mt-2 w-full rounded-xl border border-slate-300 px-4 py-3 tracking-widest" />
+            <label className="mt-4 block text-base font-bold" htmlFor="member-code">Private PIN / access code</label>
+            <input id="member-code" required type="password" inputMode="numeric" pattern="(?:[0-9]{4}|[0-9]{6})" minLength={4} maxLength={6} autoComplete="current-password" value={accessCode} onChange={(e) => setAccessCode(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="4- or 6-digit code" className="mt-2 w-full rounded-xl border border-slate-300 px-4 py-3 tracking-widest" />
             {error && <p className="mt-4 rounded-xl bg-red-50 p-3 text-base text-red-700" role="alert">{error}</p>}
+            {notice && <p className="mt-4 rounded-xl bg-emerald-50 p-3 text-base text-emerald-800" role="status">{notice}</p>}
             <button disabled={busy} className="mt-6 w-full rounded-full bg-[#f4b321] px-6 py-3 font-black text-[#06283d] disabled:opacity-60">{busy ? 'Signing in…' : 'Access my membership'}</button>
             </form>
-            <p className="mt-4 text-base leading-5 text-slate-500">If you have not received an access code, please contact the RipTides team for assistance.</p>
+            <div className="mt-4 text-center"><button type="button" disabled={busy} onClick={() => { setRecoveringPin(true); setAccessCode(''); setError(''); setNotice(''); }} className="rounded-lg py-2 text-base font-bold text-[#006b80] underline focus-visible:outline-2 focus-visible:outline-offset-2">Forgot your PIN?</button></div>
+            <p className="mt-2 text-center text-base leading-relaxed text-slate-600">Already a member? Recover your PIN instead of registering again.</p>
+            </>}
           </div>
         ) : (
           <div className="mt-6 space-y-5">
