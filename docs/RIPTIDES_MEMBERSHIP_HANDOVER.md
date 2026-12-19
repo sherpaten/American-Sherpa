@@ -18,7 +18,7 @@ The repository includes a React 19 + Vite frontend and a Node.js/Express backend
 
 ### Member-facing
 - Membership plan display and registration.
-- Member sign-in using registered email/phone and a six-digit access code for new registrations and administrator resets. Existing four-digit codes remain valid until reset.
+- Member sign-in using registered email/phone and a six-digit access code for new registrations and administrator resets. Existing four-digit codes remain valid until reset. Members may also enroll a private password, during registration or after verifying their current PIN in the dashboard. An enrolled password provides an alternate login even without email delivery.
 - Member portal with membership status and QR token.
 - Downloadable membership card.
 - Membership ID recovery using an email verification code.
@@ -168,7 +168,7 @@ Preview defaults in the source remain solely for the existing test deployment; d
 - [ ] Existing homepage, menu, ordering, contact and reservation-AI behavior remain intact.
 - [ ] Approved membership routes work on the final domain.
 - [ ] Registration creates a pending member record.
-- [ ] Member can sign in and access the portal.
+- [ ] Member can sign in and access the portal with a PIN or enrolled password; verify password setup, change, previous-session revocation and administrator recovery.
 - [ ] Downloaded membership card displays correct details and QR.
 - [ ] Staff can scan a real active member QR.
 - [ ] Invalid, inactive, expired and cancelled memberships are rejected.

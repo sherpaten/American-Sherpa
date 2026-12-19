@@ -35,7 +35,8 @@ These prices are tentative and must be approved by the restaurant before public 
 
 | Method | Endpoint | Access | Purpose |
 |---|---|---|---|
-| POST | `/api/member-portal/access` | Public, rate-limited | Member sign-in using email or phone and four- or six-digit access code |
+| POST | `/api/member-portal/access` | Public, rate-limited | Member sign-in using email or phone with either a PIN or enrolled password |
+| POST | `/api/member-portal/password` | Member bearer token, current PIN/password and rate-limited | Set/change optional backup password |
 | GET | `/api/member-portal/me` | Member token | Retrieve member portal data and current signed QR token |
 | POST | `/api/member-portal/cancel` | Member token | Request cancellation |
 | POST | `/api/member-portal/recover-id/request` | Public, rate-limited | Request email verification code for membership ID recovery |
@@ -44,6 +45,14 @@ These prices are tentative and must be approved by the restaurant before public 
 | POST | `/api/member-portal/recover-pin/reset` | Public, rate-limited | Redeem the verification code and set a new six-digit PIN |
 
 New registrations and administrator-issued resets use randomly generated six-digit numeric access codes. Existing four-digit codes remain valid until the member's code is reset; the sign-in endpoint accepts either four or six digits during this migration. Codes are stored as bcrypt hashes, and raw codes are only returned at issuance. The member portal applies IP-based rate limits; review deployment proxy/IP configuration and consider stronger verification before a high-volume public launch.
+
+### Member password alternative
+
+Registration accepts an optional `password` field. Older clients may omit it. New or existing members can also set/change their password in the authenticated member portal. Passwords must be at least 15 characters and at most 72 UTF-8 bytes; password whitespace is preserved and passwords are hashed separately from PINs with bcrypt. No password or password hash is returned by any API or included in email.
+
+Sign-in: send either `{identifier, accessCode}` or `{identifier, password}` to `POST /api/member-portal/access`, never both. Both methods share the existing IP and persistent account/alias throttles. The response includes `member.hasPassword` (boolean), never the hash.
+
+Setup/change: `POST /api/member-portal/password` with a valid member bearer token and either `{accessCode, newPassword}` or `{password, newPassword}` to reverify the current credential. On success, the response includes a replacement member session token; other sessions and any outstanding PIN reset challenge are invalidated. Both the new password and the current PIN can be used. Email-verified PIN recovery changes the PIN but preserves an already enrolled password. Administrator-issued PIN resets revoke both the old PIN and password, so a member can recover exclusive control of the account and enroll a fresh password. Members without an existing password who lose their PIN must use verified email PIN recovery or an authorized administrator reset; they cannot enroll a password using only their email/phone number.
 
 ### Forgotten member PIN
 Request: `POST /api/member-portal/recover-pin/request` with `{email}`. The public success response does not confirm whether an account exists. Email sending is asynchronous and requires the existing Brevo API key and authenticated sender; if not configured, the request returns HTTP 503. The member may instead ask management for the existing authorized manual reset.

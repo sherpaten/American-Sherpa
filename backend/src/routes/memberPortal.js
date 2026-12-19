@@ -9,6 +9,7 @@ const { getJwtSecret } = require('../utils/tokens');
 const { addCalendarMonth } = require('../utils/dates');
 const { isMembershipActive } = require('../utils/membershipLifecycle');
 const { consumeRecoveryCode } = require('../utils/recoveryCodes');
+const { isValidMemberPassword, PASSWORD_RULE } = require('../utils/memberPasswords');
 const { isValidAccessCode } = require('../utils/accessCodes');
 const { createMemberAccessKey, reserveAccessAttempt, finishAccessAttempt } = require('../utils/memberAccessThrottle');
 const { sendMembershipEmail, getEmailConfig, DEFAULT_CONTACT_EMAIL } = require('../services/membershipEmail');
@@ -64,7 +65,7 @@ async function requireMember(req, res, next) {
     if (!member) return res.status(401).json({ success: false, message: 'Membership record not found.' });
     const currentAccessVersion = member.accessCodeUpdatedAt?.toISOString() || null;
     if (payload.accessCodeUpdatedAt !== currentAccessVersion) {
-      return res.status(401).json({ success: false, message: 'Your access code was reset. Please sign in with your new code.' });
+      return res.status(401).json({ success: false, message: 'Your sign-in credentials were updated. Please sign in again.' });
     }
     req.member = member;
     next();
@@ -88,6 +89,7 @@ function safeMember(member) {
   });
   return {
     qrToken,
+    hasPassword: Boolean(member.memberPasswordHash),
     membershipId: member.membershipId,
     fullName: member.fullName,
     email: member.email,
@@ -103,54 +105,104 @@ function safeMember(member) {
   };
 }
 
+// Use the same IP and persistent member/alias limits for both credentials.
+// Exactly one credential type is accepted; legacy PIN clients still work.
+function parseCredential(body) {
+  if (body?.password !== undefined && body?.accessCode !== undefined) return null;
+  if (body?.password !== undefined) {
+    return isValidMemberPassword(body.password)
+      ? { value: body.password, field: 'memberPasswordHash' } : null;
+  }
+  const code = typeof body?.accessCode === 'string' ? body.accessCode.trim() : '';
+  return isValidAccessCode(code) ? { value: code, field: 'accessCodeHash' } : null;
+}
+
+async function checkCredential(database, member, identifier, credential, res) {
+  const attempts = database.collection('member_access_attempts');
+  const key = createMemberAccessKey(member, identifier, getJwtSecret());
+  const attempt = await reserveAccessAttempt(attempts, key);
+  if (!attempt.allowed) {
+    res.set('Retry-After', String(attempt.retryAfterSeconds));
+    res.status(429).json({
+      success: false,
+      message: `Too many sign-in attempts. Please wait ${attempt.retryAfterSeconds} seconds and try again.`,
+      retryAfterSeconds: attempt.retryAfterSeconds,
+    });
+    return false;
+  }
+  // Compare against the dummy hash even without an enrolled credential.
+  // Never disclose whether an account exists or has enrolled a password.
+  const hash = member?.[credential.field];
+  const matches = await bcrypt.compare(credential.value, hash || DUMMY_ACCESS_HASH);
+  const authenticated = Boolean(hash && matches);
+  const completed = await finishAccessAttempt(attempts, key, attempt, authenticated);
+  if (!completed) {
+    res.status(429).json({ success: false, message: 'Sign-in attempt expired. Please try again.' });
+    return false;
+  }
+  if (!authenticated) {
+    res.status(401).json({ success: false, message: 'Email/phone number or credential is incorrect.' });
+    return false;
+  }
+  return true;
+}
+
 router.post('/access', accessLimiter, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
   try {
     const identifier = typeof req.body?.identifier === 'string' ? req.body.identifier.trim() : '';
-    const accessCode = typeof req.body?.accessCode === 'string' ? req.body.accessCode.trim() : '';
-
-    if (!identifier || identifier.length > 254 || !isValidAccessCode(accessCode)) {
-      return res.status(400).json({ success: false, message: 'Enter your registered email or phone number and your 4- or 6-digit numeric access code.' });
+    const credential = parseCredential(req.body);
+    if (!identifier || identifier.length > 254 || !credential) {
+      return res.status(400).json({ success: false, message: 'Enter your registered email or phone and either your 4- or 6-digit PIN or password.' });
     }
-
     const isEmail = identifier.includes('@');
     if (isEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier)) {
       return res.status(400).json({ success: false, message: 'Enter a valid registered email address or phone number.' });
     }
-
-    const memberQuery = isEmail
-      ? { email: identifier.toLowerCase() }
-      : { phone: identifier };
-
+    const memberQuery = isEmail ? { email: identifier.toLowerCase() } : { phone: identifier };
     const database = getDatabase();
     // Legacy duplicate phone records must not select an arbitrary account.
     const matches = await database.collection('members').find(memberQuery).limit(2).toArray();
     const member = matches.length === 1 ? matches[0] : null;
-    const accessAttempts = database.collection('member_access_attempts');
-    const key = createMemberAccessKey(member, identifier, getJwtSecret());
-    const attempt = await reserveAccessAttempt(accessAttempts, key);
-    if (!attempt.allowed) {
-      res.set('Retry-After', String(attempt.retryAfterSeconds));
-      return res.status(429).json({
-        success: false,
-        message: `Too many sign-in attempts. Please wait ${attempt.retryAfterSeconds} seconds and try again.`,
-        retryAfterSeconds: attempt.retryAfterSeconds,
-      });
-    }
-
-    const codeMatches = await bcrypt.compare(accessCode, member?.accessCodeHash || DUMMY_ACCESS_HASH);
-    const authenticated = Boolean(member?.accessCodeHash && codeMatches);
-    const completed = await finishAccessAttempt(accessAttempts, key, attempt, authenticated);
-    if (!completed) {
-      return res.status(429).json({ success: false, message: 'Sign-in attempt expired. Please try again.' });
-    }
-    if (!authenticated) {
-      return res.status(401).json({ success: false, message: 'Email/phone number or access code is incorrect.' });
-    }
-
+    if (!await checkCredential(database, member, identifier, credential, res)) return;
     return res.json({ success: true, token: createMemberToken(member), member: safeMember(member) });
   } catch (error) {
     console.error('Member portal sign-in error:', error);
     return res.status(500).json({ success: false, message: 'Unable to sign in right now.' });
+  }
+});
+
+// A logged-in member must also prove knowledge of their current PIN or
+// password. The conditional write prevents stale sessions or concurrent
+// resets from installing a credential after access was revoked.
+router.post('/password', requireMember, accessLimiter, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const { newPassword } = req.body || {};
+    const credential = parseCredential(req.body);
+    if (!credential || !isValidMemberPassword(newPassword)) {
+      return res.status(400).json({ success: false, message: 'Enter your current PIN or password. ' + PASSWORD_RULE });
+    }
+    const member = req.member;
+    const database = getDatabase();
+    if (!await checkCredential(database, member, member.email, credential, res)) return;
+    const memberPasswordHash = await bcrypt.hash(newPassword, 12);
+    const now = new Date(Math.max(Date.now(), (member.accessCodeUpdatedAt?.getTime() || 0) + 1));
+    const change = await database.collection('members').updateOne(
+      { _id: member._id, accessCodeUpdatedAt: member.accessCodeUpdatedAt ?? null },
+      { $set: { memberPasswordHash, accessCodeUpdatedAt: now, updatedAt: now } },
+    );
+    if (change.modifiedCount !== 1) {
+      return res.status(409).json({ success: false, message: 'Your credentials changed. Sign in again before setting a password.' });
+    }
+    const updated = { ...member, memberPasswordHash, accessCodeUpdatedAt: now };
+    return res.json({
+      success: true, token: createMemberToken(updated), member: safeMember(updated),
+      message: 'Password saved. You can now sign in with your password or PIN.',
+    });
+  } catch {
+    console.error('Unable to update member password.');
+    return res.status(500).json({ success: false, message: 'Unable to save your password right now.' });
   }
 });
 

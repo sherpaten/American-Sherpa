@@ -123,7 +123,7 @@ function MemberDetails({ member, token, user, onClose, onChanged }) {
   }
 
   async function issueAccessCode() {
-    if (!window.confirm('Issue a new 6-digit member access code? Any previous code will stop working.')) return;
+    if (!window.confirm('Issue a new 6-digit member PIN? This revokes the old PIN, password and existing sessions. The member can set a new password after signing in.')) return;
     setBusy(true); setError(''); setNotice(''); setIssuedAccessCode('');
     try {
       const data = await apiRequest('/api/members/' + member._id + '/access-code', { token, method: 'POST', body: JSON.stringify({}) });
@@ -169,7 +169,7 @@ function MemberDetails({ member, token, user, onClose, onChanged }) {
             ))}
           </div>
         ) : <p className="admin-empty-inline">No payments have been recorded yet.</p>}
-        {issuedAccessCode && <div className="admin-success"><strong>One-time 6-digit member access code:</strong><p className="mt-2 font-mono text-xl tracking-widest">{issuedAccessCode}</p><button className="admin-small-button mt-2" onClick={() => navigator.clipboard?.writeText(issuedAccessCode)}>Copy code</button><p className="mt-2 text-xs">Share this securely with the member. It will not be shown again.</p></div>}
+        {issuedAccessCode && <div className="admin-success"><strong>One-time 6-digit member access code:</strong><p className="mt-2 font-mono text-xl tracking-widest">{issuedAccessCode}</p><button className="admin-small-button mt-2" onClick={() => navigator.clipboard?.writeText(issuedAccessCode)}>Copy code</button><p className="mt-2 text-xs">Share this securely with the member. It will not be shown again. Any previous password is cleared; the member can set a new one after signing in.</p></div>}
         <div className="admin-modal-actions">
           {isAdmin && <button className="admin-secondary-button" disabled={busy} onClick={issueAccessCode}>Issue / reset member access code</button>}
           {isAdmin && canAcceptPayment && <button className="admin-secondary-button" disabled={busy} onClick={() => perform(`/api/members/${member._id}/payments`, { method: 'cash' }, 'Cash payment recorded and awaiting Admin confirmation.')}>Record cash payment</button>}
