@@ -12,6 +12,7 @@ const {
   getPublicMembershipPlans,
 } = require('../config/membershipPlans');
 const { addCalendarMonth } = require('../utils/dates');
+const { isValidMemberPassword, PASSWORD_RULE } = require('../utils/memberPasswords');
 const { generateAccessCode } = require('../utils/accessCodes');
 const { hasExpectedPaymentPurpose } = require('../utils/paymentPurpose');
 const { isMembershipActive } = require('../utils/membershipLifecycle');
@@ -78,7 +79,7 @@ async function syncMembershipStatuses(members) {
 
 function publicMember(member) {
   if (!member) return null;
-  const { accessCodeHash, ...safeMemberRecord } = member;
+  const { accessCodeHash, memberPasswordHash, ...safeMemberRecord } = member;
 
   return {
     ...safeMemberRecord,
@@ -106,8 +107,9 @@ router.get('/plans', (req, res) => {
 // ========================================
 
 router.post('/register', registrationLimiter, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
   try {
-    const { fullName, email, phone, planId } = req.body || {};
+    const { fullName, email, phone, planId, password } = req.body || {};
 
     if (
       typeof fullName !== 'string' ||
@@ -129,6 +131,10 @@ router.post('/register', registrationLimiter, async (req, res) => {
         success: false,
         message: 'Name or phone number is too long.',
       });
+    }
+
+    if (password !== undefined && password !== '' && !isValidMemberPassword(password)) {
+      return res.status(400).json({ success: false, message: PASSWORD_RULE });
     }
 
     const normalizedEmail = email.trim().toLowerCase();
@@ -207,6 +213,7 @@ router.post('/register', registrationLimiter, async (req, res) => {
 
     const accessCode = generateAccessCode();
     member.accessCodeHash = await bcrypt.hash(accessCode, 12);
+    if (password) member.memberPasswordHash = await bcrypt.hash(password, 12);
 
     await members.insertOne(member);
 
@@ -235,6 +242,7 @@ router.post('/register', registrationLimiter, async (req, res) => {
         '',
         'Your membership will be activated after payment has been received and confirmed by RipTides.',
         'Please keep your access code private.',
+        ...(member.memberPasswordHash ? ['You can also sign in using the password you chose during registration. Your password is never included in email.'] : []),
         '',
         'Thank you,',
         'RipTides Cocktails & Grill',
@@ -290,6 +298,7 @@ router.post('/register', registrationLimiter, async (req, res) => {
         status: member.status,
         paymentStatus: member.paymentStatus,
         accessCode,
+        hasPassword: Boolean(member.memberPasswordHash),
       },
     });
   } catch (error) {
@@ -456,7 +465,7 @@ router.get(
 
       const [items, total] = await Promise.all([
         members.find(filter)
-          .project({ payments: 0, accessCodeHash: 0 })
+          .project({ payments: 0, accessCodeHash: 0, memberPasswordHash: 0 })
           .sort({ createdAt: -1 })
           .skip((page - 1) * limit)
           .limit(limit)
@@ -622,7 +631,7 @@ router.get(
       }
 
       if (req.user.role === 'staff') {
-        const { accessCodeHash, payments, ...staffSafeMember } = member;
+        const { accessCodeHash, memberPasswordHash, payments, ...staffSafeMember } = member;
         return res.json({ success: true, member: { ...staffSafeMember, _id: member._id.toString() } });
       }
 
@@ -676,14 +685,21 @@ router.post(
       const accessCodeHash = await bcrypt.hash(accessCode, 12);
       const result = await getDatabase().collection('members').updateOne(
         { _id: new ObjectId(req.params.memberId) },
-        { $set: { accessCodeHash, accessCodeUpdatedAt: new Date(), updatedAt: new Date() } }
+        [
+          { $set: {
+            accessCodeHash: { $literal: accessCodeHash },
+            accessCodeUpdatedAt: { $max: ['$$NOW', { $add: [{ $ifNull: ['$accessCodeUpdatedAt', new Date(0)] }, 1] }] },
+            updatedAt: '$$NOW',
+          } },
+          { $unset: 'memberPasswordHash' },
+        ]
       );
       if (result.matchedCount !== 1) {
         return res.status(404).json({ success: false, message: 'Member not found.' });
       }
       return res.json({
         success: true,
-        message: 'A new 6-digit numeric access code has been issued. Share it securely with the member.',
+        message: 'A new 6-digit PIN has been issued and any previous password has been cleared. Share the PIN securely with the member so they can sign in and set a new password.',
         accessCode,
       });
     } catch (error) {

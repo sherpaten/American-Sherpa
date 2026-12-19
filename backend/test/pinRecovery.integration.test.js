@@ -54,7 +54,9 @@ test('PIN recovery: verified email, request limits, attempts, expiry, concurrent
     const initialPin = '492617';
     const newPin = '819372';
     const hash = await bcrypt.hash(initialPin, 12);
-    const member = { _id: new ObjectId(), membershipId: 'CI-PIN-1', fullName: 'Test Member', email: 'member@example.test', accessCodeHash: hash,
+    const password = 'A separate backup passphrase';
+    const memberPasswordHash = await bcrypt.hash(password, 12);
+    const member = { _id: new ObjectId(), membershipId: 'CI-PIN-1', fullName: 'Test Member', email: 'member@example.test', accessCodeHash: hash, memberPasswordHash,
       accessCodeUpdatedAt: new Date('2026-01-01T00:00:00Z'), status: 'active', payments: [{ amount: 30, currency: 'USD', status: 'confirmed' }] };
     const other = { ...member, _id: new ObjectId(), membershipId: 'CI-PIN-2', email: 'other@example.test' };
     await members.insertMany([member, other]);
@@ -87,11 +89,13 @@ test('PIN recovery: verified email, request limits, attempts, expiry, concurrent
     assert.equal(await bcrypt.compare(newPin, updated.accessCodeHash), true);
     assert.equal(await bcrypt.compare(initialPin, updated.accessCodeHash), false);
     assert.equal(updated.membershipId, member.membershipId);
+    assert.equal(updated.memberPasswordHash, memberPasswordHash);
     assert.deepEqual(updated.payments, member.payments);
     assert.equal((await recovery.findOne({ _id: member._id })).codeHash, undefined);
     await expect('GET', '/me', 401, undefined, oldSession);
     const newSession = (await expect('POST', '/access', 200, { identifier: member.email, accessCode: newPin })).token;
     assert.equal((await expect('GET', '/me', 200, undefined, newSession)).member.membershipId, member.membershipId);
+    await expect('POST', '/access', 200, { identifier: member.email, password });
     await expect('POST', '/access', 401, { identifier: member.email, accessCode: initialPin });
     await expect('POST', '/recover-pin/reset', 400, { email: member.email, code, newPin });
 
