@@ -1288,10 +1288,10 @@ router.patch('/:memberId', authenticateToken, requireRole('admin', 'staff'), asy
       updates.fullName = fullName.trim();
     }
     if (email !== undefined) {
-      if (typeof email !== 'string' || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email.trim())) {
+      const normalizedEmail = normalizeMemberEmail(email);
+      if (!normalizedEmail) {
         return res.status(400).json({ success: false, message: 'A valid email address is required.' });
       }
-      const normalizedEmail = normalizeMemberEmail(email);
       if (normalizedEmail !== current.email) {
         if (req.user.role !== 'admin') return res.status(403).json({ success: false, message: 'Only an administrator may change a membership login email.' });
         updates.email = normalizedEmail;
