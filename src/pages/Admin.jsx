@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import '../styles/admin.css';
+import { AdminMusic, AdminMessages } from '../components/AdminCommunity';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000').replace(/\/$/, '');
 const TOKEN_KEY = 'riptides_admin_token';
@@ -409,6 +410,7 @@ function StaffManagementDialog({ token, onClose }) {
 }
 
 function Dashboard({ token, user, onLogout }) {
+  const [workspace, setWorkspace] = useState('members');
   const [members, setMembers] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, pages: 1, total: 0 });
   const [searchInput, setSearchInput] = useState('');
@@ -475,12 +477,16 @@ function Dashboard({ token, user, onLogout }) {
       <aside className="admin-sidebar">
         <a className="admin-sidebar-brand" href="/admin"><span className="admin-brand-mark"><Icon name="wave" size={25} /></span><span>RIPTIDES<small>MEMBERSHIP ADMIN</small></span></a>
         <div className="admin-side-label">WORKSPACE</div>
-        <div className="admin-side-link active"><Icon name="users" /> Memberships</div>
+        <div className="admin-side-link active"><Icon name={workspace === 'music' ? 'calendar' : workspace === 'messages' ? 'arrow' : 'users'} /> {workspace === 'music' ? 'Music schedule' : workspace === 'messages' ? 'Member inbox' : 'Memberships'}</div>
         <div className="admin-sidebar-bottom"><div className="admin-user-avatar">{(user.name || 'R').slice(0, 1).toUpperCase()}</div><div className="admin-user-meta"><strong>{user.name}</strong><span>{user.role}</span></div><button className="admin-icon-button admin-logout" onClick={onLogout} title="Sign out" aria-label="Sign out"><Icon name="logout" /></button></div>
       </aside>
       <main className="admin-main">
-        <header className="admin-topbar"><div><span className="admin-breadcrumb">Workspace /</span><strong>Memberships</strong></div><div className="admin-top-actions"><span className="admin-role-tag"><Icon name="shield" size={14} /> {user.role}</span><button className="admin-secondary-button admin-refresh" onClick={() => Promise.all([loadSummary(), loadMembers(pagination.page, true)])} disabled={refreshing}><Icon name="refresh" size={16} /> {refreshing ? 'Refreshing' : 'Refresh'}</button></div></header>
+        <header className="admin-topbar"><div><span className="admin-breadcrumb">Workspace /</span><strong>{workspace === 'music' ? 'Music schedule' : workspace === 'messages' ? 'Member inbox' : 'Memberships'}</strong></div><div className="admin-top-actions"><span className="admin-role-tag"><Icon name="shield" size={14} /> {user.role}</span>{workspace === 'members' && <button className="admin-secondary-button admin-refresh" onClick={() => Promise.all([loadSummary(), loadMembers(pagination.page, true)])} disabled={refreshing}><Icon name="refresh" size={16} /> {refreshing ? 'Refreshing' : 'Refresh'}</button>}</div></header>
         <div className="admin-content">
+          {user.role === 'admin' && <nav aria-label="Admin workspace" className="mb-5 flex flex-wrap gap-2">
+            {[['members', 'Memberships'], ['music', 'Music schedule'], ['messages', 'Member inbox']].map(([key, label]) => <button key={key} aria-pressed={workspace === key} onClick={() => setWorkspace(key)} className={(workspace === key ? 'bg-[#007f95] text-white' : 'border border-slate-300 bg-white text-[#123342]') + ' rounded-xl px-4 py-3 text-base font-bold'}>{label}</button>)}
+          </nav>}
+          {workspace === 'music' ? <AdminMusic token={token} request={apiRequest} /> : workspace === 'messages' ? <AdminMessages token={token} request={apiRequest} /> : <>
           <div className="admin-page-heading"><div><p className="admin-eyebrow">OVERVIEW</p><h1>Memberships</h1><p className="admin-muted">Manage member records, payments and access status.</p></div>{user.role === 'admin' && <div className="admin-heading-actions"><button className="admin-secondary-button" onClick={() => setShowStaffManagement(true)}>Manage staff</button><button className="admin-primary-button admin-add-staff" onClick={() => setShowStaff(true)}><Icon name="plus" /> Add staff</button></div>}</div>
           <div className="admin-stats-grid">
             <article className="admin-stat-card"><span>Total members</span><strong>{summary.total}</strong><small>All membership records</small></article>
@@ -501,6 +507,7 @@ function Dashboard({ token, user, onLogout }) {
             <div className="admin-pagination"><span>Page {pagination.page || 1} of {Math.max(pagination.pages || 1, 1)}</span><div><button className="admin-secondary-button" disabled={loading || pagination.page <= 1} onClick={() => loadMembers(pagination.page - 1)}>Previous</button><button className="admin-secondary-button" disabled={loading || pagination.page >= pagination.pages} onClick={() => loadMembers(pagination.page + 1)}>Next</button></div></div>
           </section>
           <p className="admin-footer-note"><Icon name="shield" size={14} /> Member data is protected by role-based API access. Payment actions are recorded against the signed-in account.</p>
+          </>}
         </div>
       </main>
       {selectedMember && <MemberDetails member={selectedMember} token={token} user={user} onClose={() => setSelectedMember(null)} onChanged={refreshSelected} />}

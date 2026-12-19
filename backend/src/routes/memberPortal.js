@@ -327,4 +327,6 @@ router.post('/cancel', requireMember, async (req, res) => {
   }
 });
 
+router.use('/community', require('./memberCommunity').createMemberCommunityRouter(requireMember));
+
 module.exports = router;

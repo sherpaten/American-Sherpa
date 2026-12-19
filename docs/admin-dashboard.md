@@ -69,3 +69,9 @@ After the first Admin account is active, create Staff accounts through the Admin
 ## Integration warning
 
 Do not replace the existing restaurant backend or remove its reservation-AI route. Review the full [developer handover guide](./RIPTIDES_MEMBERSHIP_HANDOVER.md) before integrating routes or changing production hosting.
+
+## Weekly music and member inbox
+
+From the admin workspace, choose **Music schedule** to add, edit and remove performances. Enter the date and start time in New York local time. The member dashboard automatically shows today and the next six dates; past performances stop appearing. No events are published by default.
+
+Choose **Member inbox** to read enquiries and reply. The default view shows unanswered messages; **All messages** includes previously answered enquiries. Replies are private to the original member, who can refresh their message history in the membership portal. Only administrator accounts can manage the schedule and inbox. This is in-portal messaging, not an SMS or automatic email service.

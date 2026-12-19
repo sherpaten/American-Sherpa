@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { MemberQuickLinks, MemberMusic, MemberMessages } from '../components/MemberCommunity';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000').replace(/\/$/, '');
 const TOKEN_KEY = 'riptides_member_token';
@@ -148,17 +149,17 @@ function MemberQrCode({ value, memberId, memberName, planName }) {
   }
 
   return (
-    <section className="mt-6 rounded-3xl border border-[#5ed7e5]/30 bg-[#06283d] p-6 text-center text-white">
-      <p className="text-xs font-black uppercase tracking-[0.18em] text-[#5ed7e5]">Your digital membership card</p>
+    <section className="mt-6 rounded-3xl border border-[#5ed7e5]/30 bg-[#06283d] p-4 sm:p-6 text-center text-white">
+      <p className="text-base font-black uppercase tracking-[0.18em] text-[#5ed7e5]">Your digital membership card</p>
       <h3 className="mt-2 text-xl font-black">Show this QR code to RipTides staff</h3>
-      <p className="mt-2 text-sm text-white/70">Staff can scan it to check your current membership status.</p>
-      <div className="mx-auto mt-5 flex min-h-[272px] w-[272px] items-center justify-center rounded-2xl bg-white p-4">
-        <div ref={containerRef} aria-label="Your secure membership QR code" />
-        {!ready && !error && <span className="text-sm text-slate-500">Preparing your QR code…</span>}
-        {error && <span className="max-w-[220px] text-sm text-red-700">{error}</span>}
+      <p className="mt-2 text-base text-white/70">Staff can scan it to check your current membership status.</p>
+      <div className="mx-auto mt-5 flex min-h-[240px] w-full max-w-[272px] items-center justify-center rounded-2xl bg-white p-3">
+        <div ref={containerRef} className="min-w-0 max-w-full [&_canvas]:h-auto [&_img]:h-auto" aria-label="Your secure membership QR code" />
+        {!ready && !error && <span className="text-base text-slate-500">Preparing your QR code…</span>}
+        {error && <span className="max-w-[220px] text-base text-red-700">{error}</span>}
       </div>
       <button type="button" onClick={downloadQrCode} disabled={!ready || Boolean(error)} className="mt-5 w-full rounded-full bg-[#f4b321] px-6 py-3 font-black text-[#06283d] disabled:cursor-not-allowed disabled:opacity-50">Download membership card</button>
-      <p className="mt-3 text-xs text-white/60">Save this branded membership card to your phone gallery and show it to staff. Your membership status is checked live whenever it is scanned.</p>
+      <p className="mt-3 text-base text-white/60">Save this branded membership card to your phone gallery and show it to staff. Your membership status is checked live whenever it is scanned.</p>
     </section>
   );
 }
@@ -230,56 +231,59 @@ export default function MembershipPortal() {
 
   return (
     <div className="min-h-[75vh] bg-[#f7f4ec] px-4 py-12 text-[#06283d] sm:px-6">
-      <div className="mx-auto max-w-3xl">
+      <div className={'mx-auto ' + (member ? 'max-w-5xl' : 'max-w-2xl')}>
         <div className="rounded-3xl bg-[#06283d] p-7 text-white shadow-xl sm:p-10">
-          <p className="text-xs font-black uppercase tracking-[0.2em] text-[#5ed7e5]">RipTides Cocktails &amp; Grill</p>
+          <p className="text-base font-black uppercase tracking-[0.2em] text-[#5ed7e5]">RipTides Cocktails &amp; Grill</p>
           <h1 className="mt-3 text-3xl font-black sm:text-4xl">Membership Portal</h1>
-          <p className="mt-3 max-w-xl text-sm leading-6 text-white/75">View your membership status, payment information and cancellation date.</p>
+          <p className="mt-3 max-w-xl text-base leading-6 text-white/75">Manage your membership, order food, see upcoming entertainment and contact the RipTides team.</p>
         </div>
         {!member ? (
           <div className="mt-6 rounded-3xl bg-white p-6 shadow-lg sm:p-8">
             <h2 className="text-xl font-black">Member sign in</h2>
-            <p className="mt-2 text-sm text-slate-600">Use the email address or phone number registered to your membership, along with your access code.</p>
+            <p className="mt-2 text-base text-slate-600">Use the email address or phone number registered to your membership, along with your access code.</p>
             <form onSubmit={signIn}>
-            <label className="mt-6 block text-sm font-bold" htmlFor="member-identifier">Email address or phone number</label>
+            <label className="mt-6 block text-base font-bold" htmlFor="member-identifier">Email address or phone number</label>
             <input id="member-identifier" required autoComplete="username" value={identifier} onChange={(e) => setIdentifier(e.target.value)} placeholder="Email address or phone number" className="mt-2 w-full rounded-xl border border-slate-300 px-4 py-3" />
-            <label className="mt-4 block text-sm font-bold" htmlFor="member-code">Private access code</label>
+            <label className="mt-4 block text-base font-bold" htmlFor="member-code">Private access code</label>
             <input id="member-code" required type="text" inputMode="numeric" pattern="(?:[0-9]{4}|[0-9]{6})" minLength={4} maxLength={6} autoComplete="one-time-code" value={accessCode} onChange={(e) => setAccessCode(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="4- or 6-digit code" className="mt-2 w-full rounded-xl border border-slate-300 px-4 py-3 tracking-widest" />
-            {error && <p className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-700" role="alert">{error}</p>}
+            {error && <p className="mt-4 rounded-xl bg-red-50 p-3 text-base text-red-700" role="alert">{error}</p>}
             <button disabled={busy} className="mt-6 w-full rounded-full bg-[#f4b321] px-6 py-3 font-black text-[#06283d] disabled:opacity-60">{busy ? 'Signing in…' : 'Access my membership'}</button>
             </form>
-            <p className="mt-4 text-xs leading-5 text-slate-500">If you have not received an access code, please contact the RipTides team for assistance.</p>
+            <p className="mt-4 text-base leading-5 text-slate-500">If you have not received an access code, please contact the RipTides team for assistance.</p>
           </div>
         ) : (
           <div className="mt-6 space-y-5">
+            <MemberQuickLinks />
             <section className="rounded-3xl bg-white p-6 shadow-lg sm:p-8">
               <div className="flex flex-wrap items-start justify-between gap-4">
-                <div><p className="text-xs font-black uppercase tracking-widest text-[#008fa8]">Member record</p><h2 className="mt-2 text-2xl font-black">{member.fullName}</h2><p className="mt-1 text-sm text-slate-500">{member.membershipId}</p></div>
-                <span className="rounded-full bg-[#e6f7f8] px-4 py-2 text-xs font-black uppercase text-[#007d91]">{String(member.subscription?.status || member.status).replaceAll('_', ' ')}</span>
+                <div><p className="text-base font-black uppercase tracking-widest text-[#008fa8]">Member record</p><h2 className="mt-2 text-2xl font-black">{member.fullName}</h2><p className="mt-1 text-base text-slate-500">{member.membershipId}</p></div>
+                <span className="rounded-full bg-[#e6f7f8] px-4 py-2 text-base font-black uppercase text-[#007d91]">{String(member.subscription?.status || member.status).replaceAll('_', ' ')}</span>
               </div>
               <div className="mt-7 grid gap-4 sm:grid-cols-2">
-                <div className="rounded-2xl bg-slate-50 p-4"><span className="text-xs text-slate-500">Membership plan</span><strong className="mt-1 block">{member.plan?.name || '—'}</strong></div>
-                <div className="rounded-2xl bg-slate-50 p-4"><span className="text-xs text-slate-500">Monthly price</span><strong className="mt-1 block">{money(member.plan?.monthlyPrice, member.plan?.currency)}</strong></div>
-                <div className="rounded-2xl bg-slate-50 p-4"><span className="text-xs text-slate-500">Payment status</span><strong className="mt-1 block capitalize">{String(member.paymentStatus || 'pending').replaceAll('_', ' ')}</strong></div>
-                <div className="rounded-2xl bg-slate-50 p-4"><span className="text-xs text-slate-500">Current period ends</span><strong className="mt-1 block">{date(member.subscription?.currentPeriodEnd)}</strong></div>
+                <div className="rounded-2xl bg-slate-50 p-4"><span className="text-base text-slate-500">Membership plan</span><strong className="mt-1 block">{member.plan?.name || '—'}</strong></div>
+                <div className="rounded-2xl bg-slate-50 p-4"><span className="text-base text-slate-500">Monthly price</span><strong className="mt-1 block">{money(member.plan?.monthlyPrice, member.plan?.currency)}</strong></div>
+                <div className="rounded-2xl bg-slate-50 p-4"><span className="text-base text-slate-500">Payment status</span><strong className="mt-1 block capitalize">{String(member.paymentStatus || 'pending').replaceAll('_', ' ')}</strong></div>
+                <div className="rounded-2xl bg-slate-50 p-4"><span className="text-base text-slate-500">Current period ends</span><strong className="mt-1 block">{date(member.subscription?.currentPeriodEnd)}</strong></div>
               </div>
-              {member.subscription?.status === 'cancellation_scheduled' && <div className="mt-5 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm leading-6 text-amber-900">Cancellation scheduled for <strong>{date(member.subscription?.cancellationEffectiveAt)}</strong>. Your membership benefits remain available until that date. Future payment reminders are suppressed.</div>}
+              {member.subscription?.status === 'cancellation_scheduled' && <div className="mt-5 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-base leading-6 text-amber-900">Cancellation scheduled for <strong>{date(member.subscription?.cancellationEffectiveAt)}</strong>. Your membership benefits remain available until that date. Future payment reminders are suppressed.</div>}
               {member.subscription?.status === 'active' && <div className="mt-6 border-t border-slate-100 pt-6">
                 <h3 className="font-black">Cancel membership</h3>
-                <p className="mt-2 text-sm leading-6 text-slate-600">You can request cancellation at any time. At least one month's notice is required. Your benefits remain active until the effective date. No automatic refund is issued.</p>
-                <label className="mt-4 block text-sm font-bold" htmlFor="cancel-reason">Reason (optional)</label>
+                <p className="mt-2 text-base leading-6 text-slate-600">You can request cancellation at any time. At least one month's notice is required. Your benefits remain active until the effective date. No automatic refund is issued.</p>
+                <label className="mt-4 block text-base font-bold" htmlFor="cancel-reason">Reason (optional)</label>
                 <textarea id="cancel-reason" rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Tell us why you are cancelling (optional)" className="mt-2 w-full rounded-xl border border-slate-300 p-3" />
-                <button onClick={cancelMembership} disabled={busy} className="mt-4 rounded-full bg-red-700 px-6 py-3 text-sm font-black text-white disabled:opacity-60">{busy ? 'Submitting…' : 'Request cancellation'}</button>
+                <button onClick={cancelMembership} disabled={busy} className="mt-4 rounded-full bg-red-700 px-6 py-3 text-base font-black text-white disabled:opacity-60">{busy ? 'Submitting…' : 'Request cancellation'}</button>
               </div>}
-              {error && <p className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-700" role="alert">{error}</p>}
-              {notice && <p className="mt-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800" role="status">{notice}</p>}
-              <button onClick={signOut} className="mt-6 text-sm font-bold text-slate-500 underline">Sign out</button>
+              {error && <p className="mt-4 rounded-xl bg-red-50 p-3 text-base text-red-700" role="alert">{error}</p>}
+              {notice && <p className="mt-4 rounded-xl bg-emerald-50 p-3 text-base text-emerald-800" role="status">{notice}</p>}
+              <button onClick={signOut} className="mt-6 text-base font-bold text-slate-500 underline">Sign out</button>
             </section>
             <MemberQrCode value={member.qrToken} memberId={member.membershipId} memberName={member.fullName} planName={member.plan?.name} />
             <section className="rounded-3xl bg-white p-6 shadow-lg sm:p-8">
-              <h3 className="text-lg font-black">Payment history</h3>
-              {member.payments?.length ? <div className="mt-4 divide-y divide-slate-100">{member.payments.map((payment, index) => <div key={index} className="flex flex-wrap justify-between gap-2 py-3 text-sm"><div><strong>{money(payment.amount, payment.currency)}</strong><p className="mt-1 text-xs text-slate-500">{payment.method} · {payment.purpose} · {date(payment.recordedAt)}</p></div><span className="font-bold capitalize">{String(payment.status).replaceAll('_', ' ')}</span></div>)}</div> : <p className="mt-3 text-sm text-slate-500">No payments recorded yet.</p>}
+              <h3 className="text-xl font-black">Payment history</h3>
+              {member.payments?.length ? <div className="mt-4 divide-y divide-slate-100">{member.payments.map((payment, index) => <div key={index} className="flex flex-wrap justify-between gap-2 py-3 text-base"><div><strong>{money(payment.amount, payment.currency)}</strong><p className="mt-1 text-base text-slate-500">{payment.method} · {payment.purpose} · {date(payment.recordedAt)}</p></div><span className="font-bold capitalize">{String(payment.status).replaceAll('_', ' ')}</span></div>)}</div> : <p className="mt-3 text-base text-slate-500">No payments recorded yet.</p>}
           </section>
+            <MemberMusic token={token} request={request} />
+            <MemberMessages token={token} request={request} />
           </div>
         )}
       </div>
