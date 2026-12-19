@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { MemberQuickLinks, MemberMusic, MemberMessages } from '../components/MemberCommunity';
-import PinRecovery from '../components/PinRecovery';
+import PasswordRecovery from '../components/PasswordRecovery';
 import MemberPasswordSettings from '../components/MemberPasswordSettings';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000').replace(/\/$/, '');
@@ -178,10 +178,9 @@ function money(amount, currency = 'USD') {
 export default function MembershipPortal() {
   const [token, setToken] = useState(() => sessionStorage.getItem(TOKEN_KEY) || '');
   const [member, setMember] = useState(null);
-  const [identifier, setIdentifier] = useState('');
-  const [recoveringPin, setRecoveringPin] = useState(false);
-  const [accessCode, setAccessCode] = useState('');
-  const [method, setMethod] = useState('pin');
+  const [email, setEmail] = useState('');
+  const [recoveryMode, setRecoveryMode] = useState(null);
+  const [showPassword, setShowPassword] = useState(false);
   const [password, setPassword] = useState('');
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
@@ -209,10 +208,10 @@ export default function MembershipPortal() {
     try {
       const data = await request('/api/member-portal/access', {
         method: 'POST',
-        body: JSON.stringify({ identifier: identifier.trim(), ...(method === 'pin' ? { accessCode } : { password }) }),
+        body: JSON.stringify({ email: email.trim(), password }),
       });
       sessionStorage.setItem(TOKEN_KEY, data.token);
-      setToken(data.token); setMember(data.member); setAccessCode(''); setPassword('');
+      setToken(data.token); setMember(data.member); setPassword(''); setShowPassword(false);
     } catch (err) { setError(err.message); }
     finally { setBusy(false); }
   }
@@ -244,35 +243,30 @@ export default function MembershipPortal() {
         </div>
         {!member ? (
           <div className="mt-6 rounded-3xl bg-white p-6 shadow-lg sm:p-8">
-            {recoveringPin ? <PinRecovery request={request} initialEmail={identifier.includes('@') ? identifier : ''} onBack={() => setRecoveringPin(false)} onComplete={(email, message) => { setIdentifier(email); setAccessCode(''); setPassword(''); setMethod('pin'); setRecoveringPin(false); setError(''); setNotice(message); }} /> : <>
+            {recoveryMode ? <PasswordRecovery request={request} initialEmail={email} initialMode={recoveryMode} onBack={() => setRecoveryMode(null)} onComplete={(registeredEmail, message) => { setEmail(registeredEmail); setPassword(''); setRecoveryMode(null); setError(''); setNotice(message); }} /> : <>
             <h2 className="text-xl font-black">Member sign in</h2>
-            <p className="mt-2 text-base text-slate-600">Sign in with your registered email or phone number and either your PIN or password.</p>
+            <p className="mt-2 text-base text-slate-600">Sign in with your registered email and password.</p>
             <form onSubmit={signIn}>
-            <label className="mt-6 block text-base font-bold" htmlFor="member-identifier">Email address or phone number</label>
-            <input id="member-identifier" required autoComplete="username" value={identifier} onChange={(e) => setIdentifier(e.target.value)} placeholder="Email address or phone number" className="mt-2 w-full rounded-xl border border-slate-300 px-4 py-3" />
-            <fieldset className="mt-5">
-              <legend className="text-base font-bold">Sign in using</legend>
-              <div className="mt-2 grid grid-cols-2 gap-2 rounded-xl bg-slate-100 p-1">
-                {[['pin', 'PIN'], ['password', 'Password']].map(([value, label]) => (
-                  <button key={value} type="button" disabled={busy} aria-pressed={method === value} onClick={() => { setMethod(value); setAccessCode(''); setPassword(''); setError(''); }} className={'rounded-lg px-3 py-3 text-base font-bold ' + (method === value ? 'bg-white text-[#006b80] shadow-sm' : 'text-slate-600')}>{label}</button>
-                ))}
-              </div>
-            </fieldset>
-            {method === 'pin' ? <>
-              <label className="mt-4 block text-base font-bold" htmlFor="member-code">Private PIN / access code</label>
-              <input id="member-code" required type="password" inputMode="numeric" pattern="(?:[0-9]{4}|[0-9]{6})" minLength={4} maxLength={6} autoComplete="current-password" value={accessCode} onChange={(e) => setAccessCode(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="4- or 6-digit code" className="mt-2 w-full rounded-xl border border-slate-300 px-4 py-3 tracking-widest" />
-            </> : <>
+              <label className="mt-6 block text-base font-bold" htmlFor="member-email">Email address</label>
+              <input id="member-email" type="email" required autoComplete="username" maxLength={254} value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" className="mt-2 w-full rounded-xl border border-slate-300 px-4 py-3" />
               <label className="mt-4 block text-base font-bold" htmlFor="member-password">Password</label>
-              <input id="member-password" required type="password" autoComplete="current-password" maxLength={72} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Your membership password" className="mt-2 w-full rounded-xl border border-slate-300 px-4 py-3" />
-              <p className="mt-2 text-base text-slate-600">Use the password you previously set up for this membership. If you haven't created one yet, sign in with your PIN first.</p>
-            </>}
-
-            {error && <p className="mt-4 rounded-xl bg-red-50 p-3 text-base text-red-700" role="alert">{error}</p>}
-            {notice && <p className="mt-4 rounded-xl bg-emerald-50 p-3 text-base text-emerald-800" role="status">{notice}</p>}
-            <button disabled={busy} className="mt-6 w-full rounded-full bg-[#f4b321] px-6 py-3 font-black text-[#06283d] disabled:opacity-60">{busy ? 'Signing in…' : 'Access my membership'}</button>
+              <div className="relative mt-2">
+                <input id="member-password" required type={showPassword ? 'text' : 'password'} autoComplete="current-password" maxLength={72} value={password} onChange={e => setPassword(e.target.value)} placeholder="Your password" className="w-full rounded-xl border border-slate-300 px-4 py-3 pr-20" />
+                <button type="button" aria-pressed={showPassword} onClick={() => setShowPassword(current => !current)} className="absolute right-3 top-1/2 -translate-y-1/2 rounded px-2 py-2 text-base font-bold text-[#006b80]">{showPassword ? 'Hide' : 'Show'}</button>
+              </div>
+              {error && <p className="mt-4 rounded-xl bg-red-50 p-3 text-base text-red-700" role="alert">{error}</p>}
+              {notice && <p className="mt-4 rounded-xl bg-emerald-50 p-3 text-base text-emerald-800" role="status">{notice}</p>}
+              <button disabled={busy} className="mt-6 w-full rounded-full bg-[#f4b321] px-6 py-3 font-black text-[#06283d] disabled:opacity-60">{busy ? 'Signing in…' : 'Sign in'}</button>
             </form>
-            <div className="mt-4 text-center"><button type="button" disabled={busy} onClick={() => { setRecoveringPin(true); setAccessCode(''); setPassword(''); setError(''); setNotice(''); }} className="rounded-lg py-2 text-base font-bold text-[#006b80] underline focus-visible:outline-2 focus-visible:outline-offset-2">Forgot your PIN?</button></div>
-            <p className="mt-2 text-center text-base leading-relaxed text-slate-600">If you forget your password, sign in with your PIN to change it. If you lose both, recover your PIN or contact RipTides.</p>
+            <div className="mt-4 text-center">
+              <button type="button" disabled={busy} onClick={() => { setRecoveryMode('email'); setPassword(''); setShowPassword(false); setError(''); setNotice(''); }} className="rounded-lg py-2 text-base font-bold text-[#006b80] underline focus-visible:outline-2 focus-visible:outline-offset-2">Forgot your password?</button>
+            </div>
+            <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-4">
+              <p className="text-base font-bold">Existing member without a password?</p>
+              <p className="mt-1 text-base leading-relaxed text-slate-600">Use your original PIN or a temporary code issued by RipTides to create your password once.</p>
+              <button type="button" disabled={busy} onClick={() => { setRecoveryMode('setup'); setPassword(''); setShowPassword(false); setError(''); setNotice(''); }} className="mt-2 rounded-lg py-2 text-base font-bold text-[#006b80] underline">Set up / reset with a code</button>
+            </div>
+            <p className="mt-5 text-center text-base text-slate-600">Not a member yet? <a className="font-bold text-[#006b80] underline" href="/membership">Join RipTides</a></p>
             </>}
           </div>
         ) : (
@@ -301,7 +295,7 @@ export default function MembershipPortal() {
               {notice && <p className="mt-4 rounded-xl bg-emerald-50 p-3 text-base text-emerald-800" role="status">{notice}</p>}
               <button onClick={signOut} className="mt-6 text-base font-bold text-slate-500 underline">Sign out</button>
             </section>
-            <MemberPasswordSettings member={member} token={token} request={request} onSaved={data => { sessionStorage.setItem(TOKEN_KEY, data.token); setToken(data.token); setMember(data.member); }} />
+            <MemberPasswordSettings token={token} request={request} onSaved={data => { sessionStorage.setItem(TOKEN_KEY, data.token); setToken(data.token); setMember(data.member); }} />
             <MemberQrCode value={member.qrToken} memberId={member.membershipId} memberName={member.fullName} planName={member.plan?.name} />
             <section className="rounded-3xl bg-white p-6 shadow-lg sm:p-8">
               <h3 className="text-xl font-black">Payment history</h3>

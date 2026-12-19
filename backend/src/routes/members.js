@@ -12,7 +12,8 @@ const {
   getPublicMembershipPlans,
 } = require('../config/membershipPlans');
 const { addCalendarMonth } = require('../utils/dates');
-const { isValidMemberPassword, PASSWORD_RULE } = require('../utils/memberPasswords');
+const { isValidMemberPassword, PASSWORD_RULE, SETUP_CODE_TTL_MS, normalizeMemberEmail } = require('../utils/memberPasswords');
+const { createMemberAccessKey } = require('../utils/memberAccessThrottle');
 const { generateAccessCode } = require('../utils/accessCodes');
 const { hasExpectedPaymentPurpose } = require('../utils/paymentPurpose');
 const { isMembershipActive } = require('../utils/membershipLifecycle');
@@ -106,7 +107,7 @@ router.get('/plans', (req, res) => {
 // REGISTER A MEMBER
 // ========================================
 
-router.post('/register', registrationLimiter, async (req, res) => {
+async function registerMember(req, res, staffCreated = false) {
   res.set('Cache-Control', 'no-store');
   try {
     const { fullName, email, phone, planId, password } = req.body || {};
@@ -133,13 +134,16 @@ router.post('/register', registrationLimiter, async (req, res) => {
       });
     }
 
-    if (password !== undefined && password !== '' && !isValidMemberPassword(password)) {
+    if (!staffCreated && !isValidMemberPassword(password)) {
       return res.status(400).json({ success: false, message: PASSWORD_RULE });
     }
+    if (staffCreated && password !== undefined) {
+      return res.status(400).json({ success: false, message: 'Members must choose their own password using the issued setup code.' });
+    }
 
-    const normalizedEmail = email.trim().toLowerCase();
+    const normalizedEmail = normalizeMemberEmail(email);
 
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    if (!normalizedEmail) {
       return res.status(400).json({
         success: false,
         message: 'Please provide a valid email address.',
@@ -211,9 +215,15 @@ router.post('/register', registrationLimiter, async (req, res) => {
       updatedAt: now,
     };
 
-    const accessCode = generateAccessCode();
-    member.accessCodeHash = await bcrypt.hash(accessCode, 12);
-    if (password) member.memberPasswordHash = await bcrypt.hash(password, 12);
+    // Online members choose their own password. Staff-created accounts
+    // receive a short-lived setup code, never a staff-chosen password.
+    const setupCode = staffCreated ? generateAccessCode() : null;
+    if (staffCreated) {
+      member.accessCodeHash = await bcrypt.hash(setupCode, 12);
+      member.accessCodeExpiresAt = new Date(now.getTime() + SETUP_CODE_TTL_MS);
+    } else {
+      member.memberPasswordHash = await bcrypt.hash(password, 12);
+    }
 
     await members.insertOne(member);
 
@@ -235,14 +245,15 @@ router.post('/register', registrationLimiter, async (req, res) => {
         `Membership price: ${member.plan.currency || 'USD'} ${member.plan.monthlyPrice} per month`,
         'Membership status: Pending payment',
         '',
-        `Your 6-digit access code: ${accessCode}`,
+        ...(staffCreated ? [
+          `Your one-time password setup code: ${setupCode}`,
+          'This code expires in 30 minutes. Choose Set up / reset with a code on the membership portal. Never share your code.',
+        ] : ['Sign in using your registered email address and the password you chose. Your password is never included in email.']),
         '',
-        'Sign in to your membership portal:',
+        'Membership portal:',
         portalUrl,
         '',
         'Your membership will be activated after payment has been received and confirmed by RipTides.',
-        'Please keep your access code private.',
-        ...(member.memberPasswordHash ? ['You can also sign in using the password you chose during registration. Your password is never included in email.'] : []),
         '',
         'Thank you,',
         'RipTides Cocktails & Grill',
@@ -264,7 +275,7 @@ router.post('/register', registrationLimiter, async (req, res) => {
         'Membership status: Pending payment',
         `Registration date: ${now.toISOString()}`,
         '',
-        'The member access code is intentionally excluded from this management notification.',
+        'Passwords and setup codes are intentionally excluded from this management notification.',
         '',
         'RipTides Membership Portal',
       ].join('\n'),
@@ -297,7 +308,7 @@ router.post('/register', registrationLimiter, async (req, res) => {
         plan: member.plan,
         status: member.status,
         paymentStatus: member.paymentStatus,
-        accessCode,
+        ...(staffCreated ? { setupCode, setupCodeExpiresAt: member.accessCodeExpiresAt } : {}),
         hasPassword: Boolean(member.memberPasswordHash),
       },
     });
@@ -316,7 +327,9 @@ router.post('/register', registrationLimiter, async (req, res) => {
       message: 'Unable to register member.',
     });
   }
-});
+}
+router.post('/register', registrationLimiter, (req, res) => registerMember(req, res));
+router.post('/register-staff', registrationLimiter, authenticateToken, requireRole('admin', 'staff'), (req, res) => registerMember(req, res, true));
 
 // ========================================
 // ADMIN MEMBERSHIP SUMMARY
@@ -669,7 +682,7 @@ router.get(
 
 
 // ========================================
-// ISSUE / RESET MEMBER ACCESS CODE - ADMIN ONLY
+// ISSUE ONE-TIME PASSWORD SETUP CODE - ADMIN ONLY
 // ========================================
 
 router.post(
@@ -677,6 +690,7 @@ router.post(
   authenticateToken,
   requireRole('admin'),
   async (req, res) => {
+    res.set('Cache-Control', 'no-store');
     try {
       if (!isValidObjectId(req.params.memberId)) {
         return res.status(400).json({ success: false, message: 'Invalid member ID.' });
@@ -688,6 +702,7 @@ router.post(
         [
           { $set: {
             accessCodeHash: { $literal: accessCodeHash },
+            accessCodeExpiresAt: { $add: ['$$NOW', SETUP_CODE_TTL_MS] },
             accessCodeUpdatedAt: { $max: ['$$NOW', { $add: [{ $ifNull: ['$accessCodeUpdatedAt', new Date(0)] }, 1] }] },
             updatedAt: '$$NOW',
           } },
@@ -697,10 +712,13 @@ router.post(
       if (result.matchedCount !== 1) {
         return res.status(404).json({ success: false, message: 'Member not found.' });
       }
+      try {
+        await getDatabase().collection('member_access_attempts').deleteOne({ _id: createMemberAccessKey({ _id: new ObjectId(req.params.memberId) }, '', getJwtSecret()) });
+      } catch { console.warn('Unable to clear member access backoff after administrator reset.'); }
       return res.json({
         success: true,
-        message: 'A new 6-digit PIN has been issued and any previous password has been cleared. Share the PIN securely with the member so they can sign in and set a new password.',
-        accessCode,
+        message: 'A one-time password setup code has been issued. Previous credentials and sessions have been revoked. Share the code securely with the verified member; it expires in 30 minutes.',
+        setupCode: accessCode,
       });
     } catch (error) {
       console.error('Member access code reset error:', error);
@@ -1257,6 +1275,10 @@ router.patch('/:memberId', authenticateToken, requireRole('admin', 'staff'), asy
     if (!isValidObjectId(req.params.memberId)) {
       return res.status(400).json({ success: false, message: 'Invalid member ID.' });
     }
+    const members = getDatabase().collection('members');
+    const memberId = new ObjectId(req.params.memberId);
+    const current = await members.findOne({ _id: memberId }, { projection: { email: 1, accessCodeUpdatedAt: 1 } });
+    if (!current) return res.status(404).json({ success: false, message: 'Member not found.' });
     const { fullName, email, phone } = req.body || {};
     const updates = {};
     if (fullName !== undefined) {
@@ -1266,10 +1288,15 @@ router.patch('/:memberId', authenticateToken, requireRole('admin', 'staff'), asy
       updates.fullName = fullName.trim();
     }
     if (email !== undefined) {
-      if (typeof email !== 'string' || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email.trim())) {
+      const normalizedEmail = normalizeMemberEmail(email);
+      if (!normalizedEmail) {
         return res.status(400).json({ success: false, message: 'A valid email address is required.' });
       }
-      updates.email = email.trim().toLowerCase();
+      if (normalizedEmail !== current.email) {
+        if (req.user.role !== 'admin') return res.status(403).json({ success: false, message: 'Only an administrator may change a membership login email.' });
+        updates.email = normalizedEmail;
+        updates.accessCodeUpdatedAt = new Date(Math.max(Date.now(), (current.accessCodeUpdatedAt?.getTime() || 0) + 1));
+      }
     }
     if (phone !== undefined) {
       if (typeof phone !== 'string' || !phone.trim() || phone.trim().length > 40) {
@@ -1281,11 +1308,11 @@ router.patch('/:memberId', authenticateToken, requireRole('admin', 'staff'), asy
       return res.status(400).json({ success: false, message: 'No editable member details were provided.' });
     }
     updates.updatedAt = new Date();
-    const result = await getDatabase().collection('members').updateOne(
-      { _id: new ObjectId(req.params.memberId) },
-      { $set: updates }
+    const result = await members.updateOne(
+      { _id: memberId, ...(updates.email ? { email: current.email, accessCodeUpdatedAt: current.accessCodeUpdatedAt ?? null } : {}) },
+      { $set: updates, ...(updates.email ? { $unset: { accessCodeHash: '', accessCodeExpiresAt: '' } } : {}) }
     );
-    if (result.matchedCount !== 1) return res.status(404).json({ success: false, message: 'Member not found.' });
+    if (result.matchedCount !== 1) return res.status(409).json({ success: false, message: 'Membership changed. Refresh the member record and try again.' });
     return res.json({ success: true, message: 'Member details updated.' });
   } catch (error) {
     if (error.code === 11000) return res.status(409).json({ success: false, message: 'That email address is already assigned to another member.' });

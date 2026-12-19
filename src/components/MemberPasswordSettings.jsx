@@ -2,9 +2,8 @@ import { useState } from 'react';
 
 const inputStyle = 'mt-2 w-full rounded-xl border border-slate-300 px-4 py-3 text-base';
 
-export default function MemberPasswordSettings({ member, token, request, onSaved }) {
+export default function MemberPasswordSettings({ token, request, onSaved }) {
   const [open, setOpen] = useState(false);
-  const [method, setMethod] = useState('pin');
   const [current, setCurrent] = useState('');
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
@@ -36,7 +35,7 @@ export default function MemberPasswordSettings({ member, token, request, onSaved
     try {
       const data = await request('/api/member-portal/password', {
         token, method: 'POST',
-        body: JSON.stringify({ ...(method === 'pin' ? { accessCode: current } : { password: current }), newPassword: password }),
+        body: JSON.stringify({ password: current, newPassword: password }),
       });
       onSaved(data);
       close();
@@ -51,20 +50,12 @@ export default function MemberPasswordSettings({ member, token, request, onSaved
   return (
     <section className="rounded-3xl bg-white p-6 shadow-lg sm:p-8">
       <h3 className="text-xl font-black">Sign-in security</h3>
-      <p className="mt-2 text-base leading-6 text-slate-600">{member.hasPassword
-        ? 'Your password is set. You can sign in with either your password or PIN.'
-        : 'Set a password now so you can sign in even if you forget your PIN.'}</p>
-      {!open && <button type="button" onClick={() => { setOpen(true); setMethod(member.hasPassword ? 'password' : 'pin'); setMessage(''); }} className="mt-4 rounded-full bg-[#06283d] px-6 py-3 text-base font-bold text-white">{member.hasPassword ? 'Change password' : 'Set a password'}</button>}
+      <p className="mt-2 text-base leading-6 text-slate-600">Change your password whenever you need to. Other sessions will be signed out.</p>
+      {!open && <button type="button" onClick={() => { setOpen(true); setMessage(''); }} className="mt-4 rounded-full bg-[#06283d] px-6 py-3 text-base font-bold text-white">Change password</button>}
       {open && <form onSubmit={save} className="mt-5 space-y-4">
-        {member.hasPassword && <div>
-          <label htmlFor="password-verify-method" className="block text-base font-bold">Verify your identity using</label>
-          <select id="password-verify-method" value={method} disabled={busy} onChange={event => { setMethod(event.target.value); setCurrent(''); }} className={inputStyle}>
-            <option value="password">Current password</option><option value="pin">Current PIN</option>
-          </select>
-        </div>}
         <div>
-          <label htmlFor="password-current" className="block text-base font-bold">{method === 'pin' ? 'Current PIN' : 'Current password'}</label>
-          <input id="password-current" type="password" autoComplete="current-password" inputMode={method === 'pin' ? 'numeric' : 'text'} pattern={method === 'pin' ? '[0-9]{4}|[0-9]{6}' : undefined} maxLength={method === 'pin' ? 6 : 72} required disabled={busy} value={current} onChange={e => setCurrent(method === 'pin' ? e.target.value.replace(/\D/g, '').slice(0, 6) : e.target.value)} className={inputStyle} />
+          <label htmlFor="password-current" className="block text-base font-bold">Current password</label>
+          <input id="password-current" type="password" autoComplete="current-password" maxLength={72} required disabled={busy} value={current} onChange={e => setCurrent(e.target.value)} className={inputStyle} />
         </div>
         <div>
           <label htmlFor="password-new" className="block text-base font-bold">New password</label>

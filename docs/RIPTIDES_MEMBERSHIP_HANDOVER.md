@@ -18,7 +18,7 @@ The repository includes a React 19 + Vite frontend and a Node.js/Express backend
 
 ### Member-facing
 - Membership plan display and registration.
-- Member sign-in using registered email/phone and a six-digit access code for new registrations and administrator resets. Existing four-digit codes remain valid until reset. Members may also enroll a private password, during registration or after verifying their current PIN in the dashboard. An enrolled password provides an alternate login even without email delivery.
+- Member sign-in using registered email and a private password chosen at online registration. Existing PIN-only members can migrate using their original PIN once through Set up / reset with a code. Verified administrators can issue a 30-minute temporary setup code to restore access if email recovery is unavailable.
 - Member portal with membership status and QR token.
 - Downloadable membership card.
 - Membership ID recovery using an email verification code.
@@ -154,7 +154,7 @@ Preview defaults in the source remain solely for the existing test deployment; d
 
 - Public registration is rate-limited to 20 attempts per IP per 15 minutes. Member access and recovery endpoints also have rate limits.
 - The Express app trusts one hosting reverse-proxy hop so rate limiting can use the client IP forwarded by the Render proxy. If the receiving team moves hosting or adds/removes proxies, review this setting carefully; an incorrect trust-proxy value can weaken IP-based limits.
-- New and reset member access codes are six-digit numeric codes. Existing four-digit codes remain valid until reset, and sign-in accepts both formats during migration.
+- Sign-in requires email and password; legacy PINs are accepted only once on the setup screen for accounts without an existing password. Admin-issued setup codes expire in 30 minutes and revoke old credentials. Previously issued member sessions require fresh password sign-in; QR passes are unaffected. Deploy the matching frontend and backend together.
 - Admin/Staff login has rate limiting and role enforcement on the backend.
 - QR verification checks the live database status; a valid signature alone does not grant benefits.
 - Rotating `JWT_SECRET` invalidates existing staff/member sessions and issued QR signatures.
@@ -168,7 +168,7 @@ Preview defaults in the source remain solely for the existing test deployment; d
 - [ ] Existing homepage, menu, ordering, contact and reservation-AI behavior remain intact.
 - [ ] Approved membership routes work on the final domain.
 - [ ] Registration creates a pending member record.
-- [ ] Member can sign in and access the portal with a PIN or enrolled password; verify password setup, change, previous-session revocation and administrator recovery.
+- [ ] Member can sign in with email and password; verify registration, one-time legacy setup, password change, previous-session revocation, administrator recovery and verified email reset.
 - [ ] Downloaded membership card displays correct details and QR.
 - [ ] Staff can scan a real active member QR.
 - [ ] Invalid, inactive, expired and cancelled memberships are rejected.
@@ -240,4 +240,4 @@ The repository now configures weekly Dependabot updates for the root npm app, ba
 
 ### Email retry safety correction
 
-Recovery codes, initial registration access-code emails and reminders are single-attempt outbox messages; recovery/reminder workflows own any fresh resend. Initial delivery is distinct from retry eligibility. Sent message bodies are removed; single-attempt failures also discard the encrypted body. Only explicitly retry-enabled, unexpired records with retained content are eligible for manual retry. Legacy outbox records without the new allowRetry flag are not automatically or manually replayed; review them through the delivery-history endpoint and issue a fresh message where appropriate. Provider acceptance is not inbox delivery, and provider-accepted sends with an uncertain database write may still require reconciliation.
+Recovery codes, staff-created setup-code emails and reminders are single-attempt outbox messages; recovery/reminder workflows own any fresh resend. Initial delivery is distinct from retry eligibility. Sent message bodies are removed; single-attempt failures also discard the encrypted body. Only explicitly retry-enabled, unexpired records with retained content are eligible for manual retry. Legacy outbox records without the new allowRetry flag are not automatically or manually replayed; review them through the delivery-history endpoint and issue a fresh message where appropriate. Provider acceptance is not inbox delivery, and provider-accepted sends with an uncertain database write may still require reconciliation.

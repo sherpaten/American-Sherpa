@@ -8,7 +8,7 @@ The backend email integration supports:
 - New-member registration confirmation.
 - New-registration notification to the configured management inbox.
 - Membership ID recovery verification code.
-- Forgotten member PIN verification code (single use, ten-minute expiry).
+- Forgotten member password verification code (single use, ten-minute expiry).
 - Member cancellation confirmation and management notification.
 
 Email delivery is not considered production-ready until the Brevo key, sender identity and DNS authentication are configured and the test messages below are received.
@@ -43,9 +43,9 @@ After configuring the backend environment and deploying:
 2. Register a controlled test member using an email address the team can access.
 3. Confirm the member receives the registration email, including the correct portal URL and membership reference.
 4. Confirm the configured management inbox receives the new-registration notification.
-5. Confirm the management notification does not disclose the member's access code.
+5. Confirm the management notification does not disclose passwords or setup codes.
 6. Request membership ID recovery and verify the one-time code arrives and can be used once.
-7. Test Forgot PIN with the controlled account, redeem the verification code once, choose a new PIN and verify the old PIN/session no longer works.
+7. Test Forgot password with the controlled account, redeem the verification code once, choose a new password and verify the old password/session no longer works. Until this succeeds, use administrator-assisted one-time setup codes; normal password sign-in does not require email delivery.
 8. Submit a controlled cancellation request on a test account and verify the expected member/management notifications.
 9. Check backend logs for delivery errors and remove test data according to the agreed retention policy.
 

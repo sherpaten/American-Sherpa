@@ -10,4 +10,11 @@ function isValidMemberPassword(value) {
     value.trim().length > 0 && Buffer.byteLength(value, 'utf8') <= 72;
 }
 
-module.exports = { isValidMemberPassword, PASSWORD_RULE };
+const SETUP_CODE_TTL_MS = 30 * 60_000;
+
+function normalizeMemberEmail(value) {
+  const email = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  return email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : '';
+}
+
+module.exports = { isValidMemberPassword, PASSWORD_RULE, SETUP_CODE_TTL_MS, normalizeMemberEmail };

@@ -8,15 +8,9 @@ const REQUEST_WINDOW_MS = 15 * 60_000;
 const MAX_REQUESTS = 3;
 const MAX_ATTEMPTS = 5;
 
-function isNewPin(value) {
-  return typeof value === 'string' && /^\d{6}$/.test(value) &&
-    !/^(\d)\1{5}$/.test(value) &&
-    !new Set(['123456', '654321', '012345', '543210', '121212', '112233', '123123', '000123']).has(value);
-}
-
-function pinRecoveryHash(secret, memberId, challengeId, email, code) {
+function passwordRecoveryHash(secret, memberId, challengeId, email, code) {
   return crypto.createHmac('sha256', secret)
-    .update(JSON.stringify(['member-pin-recovery-v1', String(memberId), challengeId, email, code]))
+    .update(JSON.stringify(['member-password-recovery-v1', String(memberId), challengeId, email, code]))
     .digest('hex');
 }
 
@@ -29,7 +23,7 @@ function hashesMatch(expected, submitted) {
 
 // The unique member _id plus compare-and-swap protects the resend limit even
 // across API instances and prevents concurrent requests from replacing a code.
-async function issuePinChallenge(collection, member, secret, now = new Date()) {
+async function issuePasswordChallenge(collection, member, secret, now = new Date()) {
   const previous = await collection.findOne({ _id: member._id });
   const inWindow = previous?.windowStartedAt > new Date(now.getTime() - REQUEST_WINDOW_MS);
   if (previous?.requestedAt > new Date(now.getTime() - RESEND_MS) ||
@@ -40,7 +34,7 @@ async function issuePinChallenge(collection, member, secret, now = new Date()) {
   const record = {
     _id: member._id, email: member.email, challengeId,
     accessCodeUpdatedAt: member.accessCodeUpdatedAt ?? null,
-    codeHash: pinRecoveryHash(secret, member._id, challengeId, member.email, code),
+    codeHash: passwordRecoveryHash(secret, member._id, challengeId, member.email, code),
     requestedAt: now, expiresAt: new Date(now.getTime() + CODE_TTL_MS),
     purgeAt: new Date(now.getTime() + 2 * REQUEST_WINDOW_MS),
     windowStartedAt: inWindow ? previous.windowStartedAt : now,
@@ -63,14 +57,14 @@ function invalidateChallenge(collection, memberId, challengeId, now = new Date()
 }
 
 // Reserve each attempt atomically. The fifth attempt can still be correct.
-function reservePinAttempt(collection, member, now = new Date()) {
+function reservePasswordAttempt(collection, member, now = new Date()) {
   return collection.findOneAndUpdate({
     _id: member._id, email: member.email, accessCodeUpdatedAt: member.accessCodeUpdatedAt ?? null,
     consumedAt: null, expiresAt: { $gt: now }, attempts: { $lt: MAX_ATTEMPTS },
   }, { $inc: { attempts: 1 } }, { returnDocument: 'after' });
 }
 
-async function consumePinChallenge(collection, record, now = new Date()) {
+async function consumePasswordChallenge(collection, record, now = new Date()) {
   const result = await collection.updateOne({
     _id: record._id, challengeId: record.challengeId, codeHash: record.codeHash,
     consumedAt: null, expiresAt: { $gt: now },
@@ -79,6 +73,6 @@ async function consumePinChallenge(collection, record, now = new Date()) {
 }
 
 module.exports = {
-  isNewPin, pinRecoveryHash, hashesMatch, issuePinChallenge, invalidateChallenge,
-  reservePinAttempt, consumePinChallenge,
+  passwordRecoveryHash, hashesMatch, issuePasswordChallenge, invalidateChallenge,
+  reservePasswordAttempt, consumePasswordChallenge,
 };

@@ -67,10 +67,12 @@ test('membership API acceptance: lifecycle, roles, QR and recovery', {
     const plans = await request('GET','/members/plans',200);
     assert.ok(plans.plans.some(p=>p.id==='discount_monthly'));
     const email = 'member@example.test';
-    const registration = {fullName:'Test Member',email,phone:'2125550100',planId:'discount_monthly'};
+    const memberPassword = 'A unique member passphrase';
+    const registration = {fullName:'Test Member',email,phone:'2125550100',planId:'discount_monthly',password:memberPassword};
     const registered = await request('POST','/members/register',201,null,registration);
     assert.equal(registered.member.status,'pending');
-    assert.match(registered.member.accessCode,/^[0-9]{6}$/);
+    assert.equal(registered.member.accessCode,undefined);
+    assert.equal(registered.member.hasPassword,true);
     assert.equal(registered.emailNotifications.member,true);
     assert.equal(registered.emailNotifications.management,true);
     assert.equal(emails.length,2);
@@ -78,9 +80,9 @@ test('membership API acceptance: lifecycle, roles, QR and recovery', {
     await request('POST','/members/register',409,null,registration);
     const record = await db.collection('members').findOne({email});
     const id = record._id.toString();
-    assert.notEqual(record.accessCodeHash,registered.member.accessCode);
-    assert.equal(await bcrypt.compare(registered.member.accessCode,record.accessCodeHash),true);
-    const member = await request('POST','/member-portal/access',200,null,{identifier:email,accessCode:registered.member.accessCode});
+    assert.equal(record.accessCodeHash,undefined);
+    assert.equal(await bcrypt.compare(memberPassword,record.memberPasswordHash),true);
+    const member = await request('POST','/member-portal/access',200,null,{email,password:memberPassword});
     const qrToken = member.member.qrToken;
     assert.ok(qrToken);
     await request('GET','/members',401,member.token);
@@ -108,9 +110,9 @@ test('membership API acceptance: lifecycle, roles, QR and recovery', {
     await request('POST', memberCommunity + '/messages', 400, member.token, { subject: ' ', message: 'Test' });
     const sent = (await request('POST', memberCommunity + '/messages', 201, member.token, { subject: 'Question', message: 'Hello team', email: 'forged@example.test' })).message;
     assert.equal(sent.email, undefined);
-    const otherRecord = await db.collection('members').insertOne({ membershipId: 'CI-OTHER', fullName: 'Other member', email: 'other@example.test' });
+    const otherRecord = await db.collection('members').insertOne({ membershipId: 'CI-OTHER', fullName: 'Other member', email: 'other@example.test', memberPasswordHash: record.memberPasswordHash });
     const jwt = require('jsonwebtoken');
-    const otherToken = jwt.sign({ type: 'member', accessCodeUpdatedAt: null }, process.env.JWT_SECRET, {
+    const otherToken = jwt.sign({ type: 'member', authMethod:'password', accessCodeUpdatedAt: null }, process.env.JWT_SECRET, {
       subject: otherRecord.insertedId.toString(), issuer: 'riptides-membership-api', audience: 'riptides-member-portal', expiresIn: '1h',
     });
     assert.equal((await request('GET', memberCommunity + '/messages', 200, otherToken)).messages.length, 0);
@@ -193,9 +195,10 @@ test('membership API acceptance: lifecycle, roles, QR and recovery', {
     const reversed = await db.collection('members').findOne({_id:record._id});
     assert.equal(reversed.subscription.reminderSuppressedAt,null);
     const reset = await request('POST','/members/'+id+'/access-code',200,admin);
-    assert.match(reset.accessCode,/^[0-9]{6}$/);
+    assert.match(reset.setupCode,/^[0-9]{6}$/);
     await request('GET','/member-portal/me',401,member.token);
-    await request('POST','/member-portal/access',200,null,{identifier:registration.phone,accessCode:reset.accessCode});
+    await request('POST','/member-portal/setup-password',200,null,{email,code:reset.setupCode,newPassword:memberPassword});
+    await request('POST','/member-portal/access',200,null,{email,password:memberPassword});
     await request('POST','/members/'+id+'/deactivate',200,staff);
     assert.equal((await qr()).member.isActive,false);
     const final = await db.collection('members').findOne({_id:record._id});
