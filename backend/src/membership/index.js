@@ -7,6 +7,7 @@ function mountMembershipRoutes(app) {
   app.use('/api/members', memberRoutes);
   app.use('/api/member-portal', memberPortalRoutes);
   app.use('/api/auth', authRoutes);
+  app.use('/api/admin-community', require('../routes/memberCommunity').adminRouter);
 }
 
 module.exports = { mountMembershipRoutes };

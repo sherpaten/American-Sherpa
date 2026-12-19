@@ -96,3 +96,23 @@ Staff cannot confirm payments, activate memberships, renew memberships or cancel
 - Automated refunds or payment-provider reconciliation.
 - Toast/POS automatic discount application.
 - Final benefit or pricing policy decisions; these require written owner approval.
+
+## Member dashboard links, weekly entertainment and communications
+
+The fixed restaurant, Toast ordering and social links are frontend links in `src/components/MemberCommunity.jsx`. They do not process orders or payments in this application.
+
+Authenticated member endpoints (same member bearer token and access-code reset behavior as `/api/member-portal/me`):
+
+- `GET /api/member-portal/community/music` — current New York calendar date through the following six dates, sorted by date and time. Returns `events`, `from`, `through`.
+- `GET /api/member-portal/community/messages?page=1` — only the signed-in member's messages and replies, newest first (20 per page, `hasMore`).
+- `POST /api/member-portal/community/messages` — body `{subject, message}`, maximum 120 and 2,000 characters respectively; 5 requests per member per 15 minutes per API instance. The backend takes identity from the authenticated member, never the request body.
+
+Administrator-only endpoints (existing dashboard bearer token; staff and members cannot access these):
+
+- `GET /api/admin-community/music?page=1` — upcoming performances, 20 per page.
+- `POST /api/admin-community/music` and `PATCH /api/admin-community/music/:id` — body `{title, date, time, description}`; date is YYYY-MM-DD, time HH:mm (New York local time); upcoming dates up to 366 days; title 120 and optional description 500 characters.
+- `DELETE /api/admin-community/music/:id` — removes a scheduled performance.
+- `GET /api/admin-community/messages?page=1&status=pending` — awaiting reply by default. Set `status=all` to see replied messages as well.
+- `POST /api/admin-community/messages/:id/reply` — body `{text}` (1–2,000 characters); only one management reply per enquiry, with duplicate replies rejected atomically.
+
+MongoDB collections `membership_music_events` and `membership_messages` are initialized/indexed on backend startup. No new environment variables are required. Messages and responses are stored in the dashboard; there is no automatic email/SMS notification or instant chat. Members can send a new enquiry for a follow-up, and both parties can refresh their lists. Avoid requesting sensitive information in messages.

@@ -85,6 +85,48 @@ test('membership API acceptance: lifecycle, roles, QR and recovery', {
     assert.ok(qrToken);
     await request('GET','/members',401,member.token);
     await request('GET','/member-portal/me',401,admin);
+    // Community routes: authenticated schedule management and private member messaging.
+    const { restaurantDate, addDays } = require('../src/routes/memberCommunity');
+    const today = restaurantDate();
+    const musicPath = '/admin-community/music';
+    const memberCommunity = '/member-portal/community';
+    const newEvent = { title: 'Test band', date: today, time: '19:30', description: 'Live music' };
+    await request('GET', memberCommunity + '/music', 401);
+    await request('GET', memberCommunity + '/music', 401, admin);
+    await request('POST', musicPath, 403, staff, newEvent);
+    await request('POST', musicPath, 401, member.token, newEvent);
+    await request('POST', musicPath, 400, admin, { ...newEvent, date: '2025-02-30' });
+    const music = (await request('POST', musicPath, 201, admin, newEvent)).event;
+    const laterMusic = (await request('POST', musicPath, 201, admin, { ...newEvent, date: addDays(today, 7) })).event;
+    assert.equal((await request('GET', memberCommunity + '/music', 200, member.token)).events.length, 1);
+    await request('PATCH', musicPath + '/' + music.id, 200, admin, { ...newEvent, title: 'Updated band' });
+    assert.equal((await request('GET', memberCommunity + '/music', 200, member.token)).events[0].title, 'Updated band');
+    await request('DELETE', musicPath + '/' + music.id, 403, staff);
+    await request('DELETE', musicPath + '/' + music.id, 200, admin);
+    await request('DELETE', musicPath + '/' + laterMusic.id, 200, admin);
+    assert.equal((await request('GET', memberCommunity + '/music', 200, member.token)).events.length, 0);
+    await request('POST', memberCommunity + '/messages', 400, member.token, { subject: ' ', message: 'Test' });
+    const sent = (await request('POST', memberCommunity + '/messages', 201, member.token, { subject: 'Question', message: 'Hello team', email: 'forged@example.test' })).message;
+    assert.equal(sent.email, undefined);
+    const otherRecord = await db.collection('members').insertOne({ membershipId: 'CI-OTHER', fullName: 'Other member', email: 'other@example.test' });
+    const jwt = require('jsonwebtoken');
+    const otherToken = jwt.sign({ type: 'member', accessCodeUpdatedAt: null }, process.env.JWT_SECRET, {
+      subject: otherRecord.insertedId.toString(), issuer: 'riptides-membership-api', audience: 'riptides-member-portal', expiresIn: '1h',
+    });
+    assert.equal((await request('GET', memberCommunity + '/messages', 200, otherToken)).messages.length, 0);
+    await request('GET', '/admin-community/messages', 403, staff);
+    await request('GET', '/admin-community/messages', 401, member.token);
+    const inbox = (await request('GET', '/admin-community/messages', 200, admin)).messages;
+    assert.equal(inbox[0].email, email);
+    await request('POST', '/admin-community/messages/' + sent.id + '/reply', 403, staff, { text: 'Denied' });
+    await request('POST', '/admin-community/messages/' + sent.id + '/reply', 200, admin, { text: 'Thanks for your message.' });
+    await request('POST', '/admin-community/messages/' + sent.id + '/reply', 409, admin, { text: 'Duplicate' });
+    assert.equal((await request('GET', '/admin-community/messages', 200, admin)).messages.length, 0);
+    assert.equal((await request('GET', '/admin-community/messages?status=all', 200, admin)).messages.length, 1);
+    const memberMessages = (await request('GET', memberCommunity + '/messages', 200, member.token)).messages;
+    assert.equal(memberMessages[0].reply.text, 'Thanks for your message.');
+    assert.equal(memberMessages[0].reply.adminId, undefined);
+    await db.collection('members').deleteOne({ _id: otherRecord.insertedId });
     const qr = () => request('POST','/members/verify-qr',200,staff,{qrToken});
     await request('POST','/members/verify-qr',401,null,{qrToken});
     await request('POST','/members/verify-qr',401,staff,{qrToken:member.token});
