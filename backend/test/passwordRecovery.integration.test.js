@@ -6,11 +6,11 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const { ObjectId, MongoClient } = require('mongodb');
 
-test('PIN recovery: verified email, request limits, attempts, expiry, concurrent reset and session invalidation', {
+test('Password recovery: verified email, request limits, attempts, expiry, concurrent reset and session invalidation', {
   skip: process.env.RUN_MONGO_INTEGRATION !== '1', timeout: 120000,
 }, async (t) => {
   const client = new MongoClient('mongodb://127.0.0.1:27017', { serverSelectionTimeoutMS: 5000 });
-  const db = client.db('riptides_pin_recovery_' + crypto.randomBytes(8).toString('hex'));
+  const db = client.db('riptides_password_recovery_' + crypto.randomBytes(8).toString('hex'));
   let server;
   const saved = {};
   const env = { JWT_SECRET: 'ci-only-membership-secret-at-least-32-bytes', BREVO_API_KEY: 'fake-key', MEMBERSHIP_EMAIL_FROM: 'RipTides Test <sender@example.test>' };
@@ -31,7 +31,7 @@ test('PIN recovery: verified email, request limits, attempts, expiry, concurrent
     await client.connect();
     const database = require('../src/config/database');
     t.mock.method(database, 'getDatabase', () => db);
-    const { issuePinChallenge } = require('../src/utils/pinRecovery');
+    const { issuePasswordChallenge } = require('../src/utils/passwordRecovery');
     const app = express(); app.use(express.json());
     require('../src/membership').mountMembershipRoutes(app);
     server = app.listen(0, '127.0.0.1');
@@ -50,9 +50,9 @@ test('PIN recovery: verified email, request limits, attempts, expiry, concurrent
       return result.data;
     }
     const members = db.collection('members');
-    const recovery = db.collection('member_pin_recovery');
+    const recovery = db.collection('member_password_recovery');
     const initialPin = '492617';
-    const newPin = '819372';
+    const newPassword = 'A different long member passphrase';
     const hash = await bcrypt.hash(initialPin, 12);
     const password = 'A separate backup passphrase';
     const memberPasswordHash = await bcrypt.hash(password, 12);
@@ -60,66 +60,66 @@ test('PIN recovery: verified email, request limits, attempts, expiry, concurrent
       accessCodeUpdatedAt: new Date('2026-01-01T00:00:00Z'), status: 'active', payments: [{ amount: 30, currency: 'USD', status: 'confirmed' }] };
     const other = { ...member, _id: new ObjectId(), membershipId: 'CI-PIN-2', email: 'other@example.test' };
     await members.insertMany([member, other]);
-    const oldSession = (await expect('POST', '/access', 200, { identifier: member.email, accessCode: initialPin })).token;
+    const oldSession = (await expect('POST', '/access', 200, { email: member.email, password })).token;
     delete process.env.BREVO_API_KEY;
-    await expect('POST', '/recover-pin/request', 503, { email: member.email });
+    await expect('POST', '/recover-password/request', 503, { email: member.email });
+    await expect('POST', '/recover-pin/request', 410, { email: member.email });
     process.env.BREVO_API_KEY = env.BREVO_API_KEY;
-    const unmatched = await expect('POST', '/recover-pin/request', 200, { email: 'unknown@example.test' });
-    const requested = await expect('POST', '/recover-pin/request', 200, { email: ' MEMBER@EXAMPLE.TEST ' });
+    const unmatched = await expect('POST', '/recover-password/request', 200, { email: 'unknown@example.test' });
+    const requested = await expect('POST', '/recover-password/request', 200, { email: ' MEMBER@EXAMPLE.TEST ' });
     assert.deepEqual(requested, unmatched);
-    const mail = await until(() => emails.find((entry) => entry.subject.includes('PIN reset')));
+    const mail = await until(() => emails.find((entry) => entry.subject.includes('password reset')));
     await until(() => db.collection('membership_email_outbox').findOne({ subject: mail.subject, status: 'sent' }));
     const code = mail.textContent.match(/code is: (\d{6})/)[1];
     assert.equal(mail.to[0].email, member.email);
     assert.equal((await recovery.findOne({ _id: member._id })).codeHash.length, 64);
-    await expect('POST', '/recover-pin/request', 200, { email: member.email });
+    await expect('POST', '/recover-password/request', 200, { email: member.email });
     await sleep(80);
     assert.equal(emails.length, 1, 'resend cooldown prevented a second email');
     const wrong = code === '000000' ? '111111' : '000000';
-    await expect('POST', '/recover-pin/reset', 400, { email: member.email, code: wrong, newPin });
-    await expect('POST', '/recover-pin/reset', 400, { email: member.email, code, newPin: '123456' });
+    await expect('POST', '/recover-password/reset', 400, { email: member.email, code: wrong, newPassword });
+    await expect('POST', '/recover-password/reset', 400, { email: member.email, code, newPassword: 'short' });
     const attempts = await recovery.findOne({ _id: member._id });
     assert.equal(attempts.attempts, 1);
     const outcomes = await Promise.all([
-      call('POST', '/recover-pin/reset', { email: member.email, code, newPin }),
-      call('POST', '/recover-pin/reset', { email: member.email, code, newPin }),
+      call('POST', '/recover-password/reset', { email: member.email, code, newPassword }),
+      call('POST', '/recover-password/reset', { email: member.email, code, newPassword }),
     ]);
     assert.deepEqual(outcomes.map((x) => x.status).sort(), [200, 400]);
     const updated = await members.findOne({ _id: member._id });
-    assert.equal(await bcrypt.compare(newPin, updated.accessCodeHash), true);
-    assert.equal(await bcrypt.compare(initialPin, updated.accessCodeHash), false);
+    assert.equal(await bcrypt.compare(newPassword, updated.memberPasswordHash), true);
+    assert.equal(await bcrypt.compare(password, updated.memberPasswordHash), false);
+    assert.equal(updated.accessCodeHash, undefined);
     assert.equal(updated.membershipId, member.membershipId);
-    assert.equal(updated.memberPasswordHash, memberPasswordHash);
     assert.deepEqual(updated.payments, member.payments);
     assert.equal((await recovery.findOne({ _id: member._id })).codeHash, undefined);
     await expect('GET', '/me', 401, undefined, oldSession);
-    const newSession = (await expect('POST', '/access', 200, { identifier: member.email, accessCode: newPin })).token;
+    const newSession = (await expect('POST', '/access', 200, { email: member.email, password: newPassword })).token;
     assert.equal((await expect('GET', '/me', 200, undefined, newSession)).member.membershipId, member.membershipId);
-    await expect('POST', '/access', 200, { identifier: member.email, password });
-    await expect('POST', '/access', 401, { identifier: member.email, accessCode: initialPin });
-    await expect('POST', '/recover-pin/reset', 400, { email: member.email, code, newPin });
+    await expect('POST', '/access', 401, { email: member.email, password });
+    await expect('POST', '/recover-password/reset', 400, { email: member.email, code, newPassword });
 
     // Only one concurrent request may create the next challenge for a member.
-    const issued = await Promise.all([issuePinChallenge(recovery, other, env.JWT_SECRET), issuePinChallenge(recovery, other, env.JWT_SECRET)]);
+    const issued = await Promise.all([issuePasswordChallenge(recovery, other, env.JWT_SECRET), issuePasswordChallenge(recovery, other, env.JWT_SECRET)]);
     const challenge = issued.find(Boolean);
     assert.equal(issued.filter(Boolean).length, 1);
     const different = challenge.code === '000000' ? '111111' : '000000';
-    for (let i = 0; i < 5; i++) await expect('POST', '/recover-pin/reset', 400, { email: other.email, code: different, newPin });
-    await expect('POST', '/recover-pin/reset', 400, { email: other.email, code: challenge.code, newPin });
+    for (let i = 0; i < 5; i++) await expect('POST', '/recover-password/reset', 400, { email: other.email, code: different, newPassword });
+    await expect('POST', '/recover-password/reset', 400, { email: other.email, code: challenge.code, newPassword });
     assert.equal((await recovery.findOne({ _id: other._id })).attempts, 5);
     await recovery.deleteOne({ _id: other._id });
-    const expired = await issuePinChallenge(recovery, other, env.JWT_SECRET, new Date(Date.now() - 11 * 60_000));
-    await expect('POST', '/recover-pin/reset', 400, { email: other.email, code: expired.code, newPin });
+    const expired = await issuePasswordChallenge(recovery, other, env.JWT_SECRET, new Date(Date.now() - 11 * 60_000));
+    await expect('POST', '/recover-password/reset', 400, { email: other.email, code: expired.code, newPassword });
     await recovery.deleteOne({ _id: other._id });
-    const stale = await issuePinChallenge(recovery, other, env.JWT_SECRET);
+    const stale = await issuePasswordChallenge(recovery, other, env.JWT_SECRET);
     await members.updateOne({ _id: other._id }, { $set: { accessCodeUpdatedAt: new Date() } });
-    await expect('POST', '/recover-pin/reset', 400, { email: other.email, code: stale.code, newPin });
-    assert.equal(await bcrypt.compare(initialPin, (await members.findOne({ _id: other._id })).accessCodeHash), true);
+    await expect('POST', '/recover-password/reset', 400, { email: other.email, code: stale.code, newPassword });
+    assert.equal(await bcrypt.compare(password, (await members.findOne({ _id: other._id })).memberPasswordHash), true);
     // Persist the three-per-window request limit even after a consumed code.
     await recovery.deleteOne({ _id: other._id });
     const now = Date.now();
-    for (let i = 0; i < 3; i++) assert.ok(await issuePinChallenge(recovery, other, env.JWT_SECRET, new Date(now + i * 61_000)));
-    assert.equal(await issuePinChallenge(recovery, other, env.JWT_SECRET, new Date(now + 3 * 61_000)), null);
+    for (let i = 0; i < 3; i++) assert.ok(await issuePasswordChallenge(recovery, other, env.JWT_SECRET, new Date(now + i * 61_000)));
+    assert.equal(await issuePasswordChallenge(recovery, other, env.JWT_SECRET, new Date(now + 3 * 61_000)), null);
   } finally {
     if (server) await new Promise((resolve) => { server.close(resolve); server.closeAllConnections?.(); });
     await db.dropDatabase().catch(() => {}); await client.close();

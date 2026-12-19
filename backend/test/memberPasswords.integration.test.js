@@ -7,7 +7,7 @@ const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const { MongoClient, ObjectId } = require('mongodb');
 
-test('member passwords: signup, authentication, verified setup, sessions, admin revocation and private hashes', {
+test('email/password-only login: signup, one-time migration, expiry, roles, sessions and private hashes', {
   skip: process.env.RUN_MONGO_INTEGRATION !== '1', timeout: 120000,
 }, async (t) => {
   const client = new MongoClient('mongodb://127.0.0.1:27017', { serverSelectionTimeoutMS: 5000 });
@@ -55,57 +55,97 @@ test('member passwords: signup, authentication, verified setup, sessions, admin 
     const change = (status, token, fields) => call('POST', portal + '/password', status, fields, token);
     const password = 'A separate long passphrase';
     const replacement = 'A different private passphrase';
-    const signup = { fullName: 'Test Backup Member', email: 'member@example.test', phone: '2125550100', planId: 'discount_monthly' };
+    const signup = { fullName: 'Test Member', email: 'member@example.test', phone: '2125550100', planId: 'discount_monthly' };
+    const setup = (status, fields) => call('POST', portal + '/setup-password', status, fields);
+    const me = (status, token) => call('GET', portal + '/me', status, undefined, token);
+    const pause = () => new Promise(resolve => setTimeout(resolve, 1100));
+    await call('POST', '/members/register', 400, signup);
     await call('POST', '/members/register', 400, { ...signup, password: 'short' });
     const registered = (await call('POST', '/members/register', 201, { ...signup, password })).member;
     assert.equal(registered.hasPassword, true);
     assert.equal(registered.password, undefined);
+    assert.equal(registered.accessCode, undefined);
+    assert.equal(registered.setupCode, undefined);
     const record = await members.findOne({ email: signup.email });
     assert.equal(await bcrypt.compare(password, record.memberPasswordHash), true);
+    assert.equal(record.accessCodeHash, undefined);
     assert.ok(!JSON.stringify(emails).includes(password));
-    const passwordLogin = await login(200, { identifier: signup.email, password });
-    const pinLogin = await login(200, { identifier: signup.phone, accessCode: registered.accessCode });
-    assert.equal(passwordLogin.member.membershipId, pinLogin.member.membershipId);
-    await login(400, { identifier: signup.email, password, accessCode: registered.accessCode });
-    await change(401, undefined, { accessCode: registered.accessCode, newPassword: replacement });
-    // Password change with current PIN works when the password is forgotten.
-    const changed = await change(200, pinLogin.token, { accessCode: registered.accessCode, newPassword: replacement });
-    await call('GET', portal + '/me', 401, undefined, passwordLogin.token);
-    await call('GET', portal + '/me', 401, undefined, pinLogin.token);
-    await call('GET', portal + '/me', 200, undefined, changed.token);
-    await login(401, { identifier: signup.email, password });
-    // Changing credential type or phone/email does not bypass account backoff.
-    await login(429, { identifier: signup.phone, accessCode: registered.accessCode });
-    await new Promise(resolve => setTimeout(resolve, 1100));
-    await login(200, { identifier: signup.phone, password: replacement });
-    // Legacy PIN-only registrations are unchanged, and setup needs the PIN.
-    const legacy = { ...signup, email: 'legacy@example.test', phone: '2125550101' };
-    const old = (await call('POST', '/members/register', 201, legacy)).member;
-    assert.equal(old.hasPassword, false);
-    const oldLogin = await login(200, { identifier: legacy.email, accessCode: old.accessCode });
-    const wrong = old.accessCode === '000000' ? '111111' : '000000';
-    await change(401, oldLogin.token, { accessCode: wrong, newPassword: password });
-    await new Promise(resolve => setTimeout(resolve, 1100));
-    const enrolled = await change(200, oldLogin.token, { accessCode: old.accessCode, newPassword: password });
-    assert.equal(enrolled.member.hasPassword, true);
-    await login(200, { identifier: legacy.email, password });
+    const login1 = await login(200, { email: signup.email, password });
+    assert.equal(login1.member.membershipId, registered.membershipId);
+    await login(400, { identifier: signup.phone, password });
+    await login(400, { email: signup.email, accessCode: '123456' });
+    await change(401, undefined, { password, newPassword: replacement });
+    const changed = await change(200, login1.token, { password, newPassword: replacement });
+    await me(401, login1.token);
+    await me(200, changed.token);
+    await login(401, { email: signup.email, password });
+    await login(429, { email: signup.email.toUpperCase(), password: replacement });
+    await pause();
+    await login(200, { email: signup.email, password: replacement });
+
+    // A legacy account can exchange its old PIN exactly once, not sign in.
+    const legacyPin = '4926';
+    const legacy = { _id: new ObjectId(), membershipId: 'CI-LEGACY', fullName: 'Existing Member', email: 'legacy@example.test', phone: '2125550101', accessCodeHash: await bcrypt.hash(legacyPin, 12), status: 'active', payments: [{ amount: 30, status: 'confirmed' }] };
+    await members.insertOne(legacy);
+    const legacySession = jwt.sign({ type: 'member', accessCodeUpdatedAt: null }, env.JWT_SECRET, { subject: legacy._id.toString(), issuer: 'riptides-membership-api', audience: 'riptides-member-portal', expiresIn: '1h' });
+    await me(401, legacySession);
+    await login(400, { email: legacy.email, accessCode: legacyPin });
+    await setup(401, { email: legacy.email, code: '0000', newPassword: password });
+    await pause();
+    await setup(200, { email: legacy.email, code: legacyPin, newPassword: password });
+    const previous = await members.findOne({ _id: legacy._id });
+    assert.equal(previous.accessCodeHash, undefined);
+    assert.equal(previous.membershipId, legacy.membershipId);
+    assert.deepEqual(previous.payments, legacy.payments);
+    await setup(401, { email: legacy.email, code: legacyPin, newPassword: replacement });
+    await pause();
+    assert.equal((await login(200, { email: legacy.email, password })).member.membershipId, legacy.membershipId);
+
+    // A PIN from the former dual-login system must not overwrite an existing password.
+    const stalePin = '492617';
+    await members.updateOne({ _id: record._id }, { $set: { accessCodeHash: await bcrypt.hash(stalePin, 12) } });
+    await setup(401, { email: signup.email, code: stalePin, newPassword: password });
+    await pause();
+    await login(200, { email: signup.email, password: replacement });
     const admin = { _id: new ObjectId(), role: 'admin', isActive: true, name: 'Test Admin' };
     const staff = { _id: new ObjectId(), role: 'staff', isActive: true, name: 'Test Staff' };
     await db.collection('users').insertMany([admin, staff]);
     function dashboardToken(actor) {
       return jwt.sign({}, env.JWT_SECRET, { subject: actor._id.toString(), issuer: 'riptides-membership-api', audience: 'riptides-membership-dashboard', expiresIn: '1h' });
     }
-    for (const actor of [admin, staff]) {
-      const token = dashboardToken(actor);
+    const staffToken = dashboardToken(staff);
+    const adminToken = dashboardToken(admin);
+    for (const token of [adminToken, staffToken]) {
       await call('GET', '/members', 200, undefined, token);
       await call('GET', '/members/' + record._id, 200, undefined, token);
     }
-    await call('POST', '/members/' + record._id + '/access-code', 403, {}, dashboardToken(staff));
-    const reset = await call('POST', '/members/' + record._id + '/access-code', 200, {}, dashboardToken(admin));
-    assert.equal((await members.findOne({ _id: record._id })).memberPasswordHash, undefined);
-    await call('GET', portal + '/me', 401, undefined, changed.token);
-    assert.equal((await login(200, { identifier: signup.email, accessCode: reset.accessCode })).member.hasPassword, false);
-    await login(401, { identifier: signup.email, password: replacement });
+    await call('PATCH', '/members/' + record._id, 403, { email: 'changed@example.test' }, staffToken);
+    await call('PATCH', '/members/' + record._id, 200, { phone: '2125550199', email: signup.email }, staffToken);
+    const offline = { ...signup, email: 'offline@example.test', phone: '2125550102' };
+    await call('POST', '/members/register-staff', 401, offline);
+    const invited = (await call('POST', '/members/register-staff', 201, offline, staffToken)).member;
+    assert.match(invited.setupCode, /^[0-9]{6}$/);
+    assert.equal(invited.hasPassword, false);
+    const invitedRecord = await members.findOne({ email: offline.email });
+    assert.ok(invitedRecord.accessCodeExpiresAt > new Date());
+    assert.ok(!emails.filter(mail => mail.subject.includes('New RipTides')).some(mail => mail.textContent.includes(invited.setupCode)));
+    await members.updateOne({ _id: invitedRecord._id }, { $set: { accessCodeExpiresAt: new Date(Date.now() - 1000) } });
+    await setup(401, { email: offline.email, code: invited.setupCode, newPassword: password });
+    await call('POST', '/members/' + record._id + '/access-code', 403, {}, staffToken);
+    const reset = await call('POST', '/members/' + record._id + '/access-code', 200, {}, adminToken);
+    assert.match(reset.setupCode, /^[0-9]{6}$/);
+    const resetRecord = await members.findOne({ _id: record._id });
+    assert.equal(resetRecord.memberPasswordHash, undefined);
+    assert.ok(resetRecord.accessCodeExpiresAt > new Date());
+    await me(401, changed.token);
+    await setup(200, { email: signup.email, code: reset.setupCode, newPassword: password });
+    await setup(401, { email: signup.email, code: reset.setupCode, newPassword: replacement });
+    await pause();
+    const latest = await login(200, { email: signup.email, password });
+    await call('PATCH', '/members/' + record._id, 200, { email: 'newlogin@example.test' }, adminToken);
+    await me(401, latest.token);
+    await login(200, { email: 'newlogin@example.test', password });
+
   } finally {
     if (server) await new Promise(resolve => { server.close(resolve); server.closeAllConnections?.(); });
     await db.dropDatabase().catch(() => {});

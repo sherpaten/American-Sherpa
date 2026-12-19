@@ -123,11 +123,11 @@ function MemberDetails({ member, token, user, onClose, onChanged }) {
   }
 
   async function issueAccessCode() {
-    if (!window.confirm('Issue a new 6-digit member PIN? This revokes the old PIN, password and existing sessions. The member can set a new password after signing in.')) return;
+    if (!window.confirm('Have you verified the member\'s identity? Issuing a one-time password setup code revokes their old credentials and sessions. The new code expires in 30 minutes.')) return;
     setBusy(true); setError(''); setNotice(''); setIssuedAccessCode('');
     try {
       const data = await apiRequest('/api/members/' + member._id + '/access-code', { token, method: 'POST', body: JSON.stringify({}) });
-      setIssuedAccessCode(data.accessCode);
+      setIssuedAccessCode(data.setupCode);
       setNotice(data.message);
     } catch (err) { setError(err.message); }
     finally { setBusy(false); }
@@ -169,9 +169,9 @@ function MemberDetails({ member, token, user, onClose, onChanged }) {
             ))}
           </div>
         ) : <p className="admin-empty-inline">No payments have been recorded yet.</p>}
-        {issuedAccessCode && <div className="admin-success"><strong>One-time 6-digit member access code:</strong><p className="mt-2 font-mono text-xl tracking-widest">{issuedAccessCode}</p><button className="admin-small-button mt-2" onClick={() => navigator.clipboard?.writeText(issuedAccessCode)}>Copy code</button><p className="mt-2 text-xs">Share this securely with the member. It will not be shown again. Any previous password is cleared; the member can set a new one after signing in.</p></div>}
+        {issuedAccessCode && <div className="admin-success"><strong>One-time password setup code:</strong><p className="mt-2 font-mono text-xl tracking-widest">{issuedAccessCode}</p><button className="admin-small-button mt-2" onClick={() => navigator.clipboard?.writeText(issuedAccessCode)}>Copy code</button><p className="mt-2 text-xs">Share securely with the verified member. The code expires in 30 minutes. They must use Set up / reset with a code on the member portal.</p></div>}
         <div className="admin-modal-actions">
-          {isAdmin && <button className="admin-secondary-button" disabled={busy} onClick={issueAccessCode}>Issue / reset member access code</button>}
+          {isAdmin && <button className="admin-secondary-button" disabled={busy} onClick={issueAccessCode}>Issue password setup / reset code</button>}
           {isAdmin && canAcceptPayment && <button className="admin-secondary-button" disabled={busy} onClick={() => perform(`/api/members/${member._id}/payments`, { method: 'cash' }, 'Cash payment recorded and awaiting Admin confirmation.')}>Record cash payment</button>}
           {isAdmin && canAcceptPayment && <button className="admin-secondary-button" disabled={busy} onClick={() => perform(`/api/members/${member._id}/payments`, { method: 'online' }, 'Online payment recorded and awaiting Admin confirmation.')}>Record online payment</button>}
           {isAdmin && member.subscription?.status === 'active' && !member.subscription?.cancellationRequestedAt && <button className="admin-danger-button" disabled={busy} onClick={() => { if (window.confirm('Schedule cancellation for this membership?')) perform(`/api/members/${member._id}/cancel`, {}, 'Cancellation has been scheduled.'); }}>Schedule cancellation</button>}
@@ -561,10 +561,10 @@ function StaffWorkspace({ token, user, onLogout }) {
   async function registerMember(event) {
     event.preventDefault(); setBusy(true); setError(''); setNotice('');
     try {
-      const data = await apiRequest('/api/members/register', { method: 'POST', body: JSON.stringify(registration) });
-      setNotice('Member registered. Membership ID: ' + data.member.membershipId + '. Give the 6-digit access code to the member securely: ' + data.member.accessCode);
+      const data = await apiRequest('/api/members/register-staff', { token, method: 'POST', body: JSON.stringify(registration) });
       setRegistration({ fullName: '', email: '', phone: '', planId: '' });
       await searchMembers();
+      setNotice('Member registered. Membership ID: ' + data.member.membershipId + '. Share this one-time password setup code securely with the member (expires in 30 minutes): ' + data.member.setupCode);
     } catch (err) { setError(err.message); }
     finally { setBusy(false); }
   }
@@ -631,7 +631,7 @@ function StaffWorkspace({ token, user, onLogout }) {
               <div className="admin-form-section-heading"><span className="admin-form-step">02</span><div><h3>Membership selection</h3><p>Choose the plan requested by the member.</p></div></div>
               <label className="admin-field"><span>Membership plan <b>*</b></span><select required value={registration.planId} onChange={e => setRegistration({...registration, planId:e.target.value})}><option value="">Select membership plan</option>{plans.map(plan => <option key={plan.id} value={plan.id}>{plan.name} · {money(plan.monthlyPrice, plan.currency)} / month</option>)}</select></label>
             </div>
-            <div className="admin-form-footer"><p>Registration creates a pending member record. An administrator must confirm payment and activate the membership.</p><button className="admin-primary-button" type="submit" disabled={busy || !plans.length}>{busy ? 'Registering…' : 'Register member'} <Icon name="arrow" size={16}/></button></div>
+            <div className="admin-form-footer"><p>Registration creates a pending member and a 30-minute password setup code. An administrator must confirm payment and activate the membership.</p><button className="admin-primary-button" type="submit" disabled={busy || !plans.length}>{busy ? 'Registering…' : 'Register member'} <Icon name="arrow" size={16}/></button></div>
           </form>
         </section>
         <section className="admin-table-card admin-staff-directory">
@@ -654,10 +654,10 @@ function StaffWorkspace({ token, user, onLogout }) {
               <div className="admin-form-section-heading"><span className="admin-form-step">01</span><div><h3>Contact information</h3><p>Update the member's current contact details.</p></div></div>
               <div className="admin-form-grid">
                 <label className="admin-field"><span>Full name</span><input required maxLength={120} autoComplete="name" value={edit.fullName} onChange={e => setEdit({...edit,fullName:e.target.value})} /></label>
-                <label className="admin-field"><span>Email address</span><input required type="email" autoComplete="email" value={edit.email} onChange={e => setEdit({...edit,email:e.target.value})} /></label>
+                <label className="admin-field"><span>Email address</span><input required type="email" autoComplete="email" disabled={user.role !== "admin"} value={edit.email} onChange={e => setEdit({...edit,email:e.target.value})} /></label>
                 <label className="admin-field"><span>Phone number</span><input required type="tel" autoComplete="tel" value={edit.phone} onChange={e => setEdit({...edit,phone:e.target.value})} /></label>
               </div>
-              <div className="admin-form-footer admin-record-save"><span>Only contact details can be edited by staff.</span><button className="admin-primary-button" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save contact details'}</button></div>
+              <div className="admin-form-footer admin-record-save"><span>Only an administrator may change the member’s login email.</span><button className="admin-primary-button" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save contact details'}</button></div>
             </div>
           </form>
           <div className="admin-form-section admin-record-operations">

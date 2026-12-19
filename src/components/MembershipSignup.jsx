@@ -66,7 +66,7 @@ export default function MembershipSignup({ openOnMount = false, showFloatingButt
       setError('The passwords do not match.');
       return;
     }
-    if (form.password && ([...form.password].length < 15 || new TextEncoder().encode(form.password).length > 72 || !form.password.trim())) {
+    if ([...form.password].length < 15 || new TextEncoder().encode(form.password).length > 72 || !form.password.trim()) {
       setError('Use at least 15 password characters and no more than 72 bytes.');
       return;
     }
@@ -76,7 +76,7 @@ export default function MembershipSignup({ openOnMount = false, showFloatingButt
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          ...(form.password ? { password: form.password } : {}),
+          password: form.password,
           fullName: form.fullName.trim(),
           email: form.email.trim(),
           phone: form.phone.trim(),
@@ -146,7 +146,7 @@ export default function MembershipSignup({ openOnMount = false, showFloatingButt
             <div className="mt-6 flex flex-col gap-3 rounded-2xl border border-[#5ED7E5]/30 bg-white/10 p-4 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h3 className="font-black text-white">Already a RipTides member?</h3>
-                <p className="mt-1 text-sm leading-5 text-white/70">Sign in with your registered email or phone number and PIN or password.</p>
+                <p className="mt-1 text-sm leading-5 text-white/70">Sign in with your registered email address and password.</p>
               </div>
               <a href="/membership-portal" className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full bg-[#5ED7E5] px-5 py-3 text-sm font-black text-[#06283D] transition hover:bg-white">
                 Member Sign In
@@ -161,13 +161,11 @@ export default function MembershipSignup({ openOnMount = false, showFloatingButt
                   Thank you, {success.fullName || 'and welcome to RipTides'}. Our team will contact you about payment. Your membership becomes active only after payment is confirmed.
                 </p>
                 {success.membershipId && <p className="mt-3 text-sm font-bold text-[#5ED7E5]">Reference: {success.membershipId}</p>}
-                {success.accessCode && <div className="mt-4 rounded-xl border border-[#F4B321]/50 bg-[#F4B321]/10 p-4 text-left">
-                  <p className="text-xs font-black uppercase tracking-wide text-[#F4B321]">Your 6-digit membership access code</p>
-                  <p className="mt-2 break-all text-2xl font-black tracking-[0.16em] text-white">{success.accessCode}</p>
-                  <p className="mt-2 text-xs leading-5 text-white/75">Save this 6-digit code now. It is shown only once. Use it with your registered email or phone number to sign in. {success.hasPassword ? "You can also use the password you chose." : "Set a password after signing in so you have a backup."}</p>
-                  <button type="button" onClick={() => navigator.clipboard?.writeText(success.accessCode)} className="mt-3 rounded-full border border-white/30 px-4 py-2 text-xs font-bold text-white">Copy access code</button>
-                  <a href="/membership-portal" className="ml-3 inline-block text-xs font-bold text-[#5ED7E5] underline">Open member portal</a>
-                </div>}
+                <div className="mt-4 rounded-xl border border-[#5ED7E5]/50 bg-white/10 p-4 text-left">
+                  <p className="text-base font-bold text-white">You're ready to sign in.</p>
+                  <p className="mt-2 text-sm leading-5 text-white/75">Use the email address and password you just created. You do not need a PIN or verification email to sign in.</p>
+                  <a href="/membership-portal" className="mt-3 inline-block rounded-full bg-[#5ED7E5] px-5 py-3 font-black text-[#06283D]">Open member portal</a>
+                </div>
                 <button type="button" onClick={() => { setSuccess(null); setIsOpen(false); }} className="mt-6 rounded-full bg-[#F4B321] px-6 py-3 text-sm font-black text-[#06283D] hover:bg-[#FFC94D]">
                   Done
                 </button>
@@ -223,11 +221,11 @@ export default function MembershipSignup({ openOnMount = false, showFloatingButt
                   <label className="mt-3 block text-sm font-bold" htmlFor="membership-phone">Phone number</label>
                   <input id="membership-phone" name="phone" type="tel" autoComplete="tel" required maxLength={40} value={form.phone} onChange={updateField} placeholder="Your phone number" className="mt-1.5 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-2 text-base outline-none focus:border-[#0093B2] focus:ring-2 focus:ring-[#0093B2]/20" />
 
-                  <label className="mt-4 block text-sm font-bold" htmlFor="membership-password">Backup password (recommended)</label>
-                  <p id="membership-password-help" className="mt-1 text-sm leading-5 text-slate-600">Choose a password with at least 15 characters to sign in if you forget your PIN.</p>
-                  <input id="membership-password" name="password" type="password" autoComplete="new-password" aria-describedby="membership-password-help" minLength={15} maxLength={72} value={form.password} onChange={updateField} placeholder="Choose a unique passphrase" className="mt-1.5 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-2 text-base" />
+                  <label className="mt-4 block text-sm font-bold" htmlFor="membership-password">Create password</label>
+                  <p id="membership-password-help" className="mt-1 text-sm leading-5 text-slate-600">Choose a unique passphrase of at least 15 characters. You will use it to sign in.</p>
+                  <input id="membership-password" name="password" type="password" required autoComplete="new-password" aria-describedby="membership-password-help" minLength={15} maxLength={72} value={form.password} onChange={updateField} placeholder="Choose a unique passphrase" className="mt-1.5 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-2 text-base" />
                   <label className="mt-3 block text-sm font-bold" htmlFor="membership-confirm-password">Confirm password</label>
-                  <input id="membership-confirm-password" name="passwordConfirmation" type="password" autoComplete="new-password" required={Boolean(form.password)} minLength={15} maxLength={72} value={form.passwordConfirmation} onChange={updateField} className="mt-1.5 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-2 text-base" />
+                  <input id="membership-confirm-password" name="passwordConfirmation" type="password" autoComplete="new-password" required minLength={15} maxLength={72} value={form.passwordConfirmation} onChange={updateField} className="mt-1.5 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-2 text-base" />
 
                   {error && <p className="mt-3 rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-700" role="alert">{error}</p>}
 
