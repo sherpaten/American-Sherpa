@@ -175,6 +175,25 @@ function money(amount, currency = 'USD') {
   return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(Number(amount || 0));
 }
 
+// The badge is presentation only; staff still verify eligibility against the
+// live membership database using the QR scanner or member lookup.
+function MembershipStatusBadge({ member }) {
+  const status = String(member.subscription?.status || member.status || 'unknown').toLowerCase();
+  const tone = status === 'active'
+    ? 'bg-emerald-700 text-white'
+    : ['pending_payment', 'pending_confirmation', 'pending', 'cancellation_scheduled'].includes(status)
+      ? 'bg-amber-100 text-amber-900'
+      : ['expired', 'cancelled', 'deactivated', 'suspended'].includes(status)
+        ? 'bg-red-100 text-red-800'
+        : 'bg-slate-100 text-slate-700';
+
+  return (
+    <span role="status" className={`inline-flex max-w-full items-center justify-center rounded-full px-5 py-3 text-center text-xl leading-tight font-black uppercase tracking-wide sm:px-6 sm:text-2xl ${tone}`}>
+      {status.replaceAll('_', ' ')}
+    </span>
+  );
+}
+
 export default function MembershipPortal() {
   const [token, setToken] = useState(() => sessionStorage.getItem(TOKEN_KEY) || '');
   const [member, setMember] = useState(null);
@@ -275,7 +294,7 @@ export default function MembershipPortal() {
             <section className="rounded-3xl bg-white p-6 shadow-lg sm:p-8">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div><p className="text-base font-black uppercase tracking-widest text-[#008fa8]">Member record</p><h2 className="mt-2 text-2xl font-black">{member.fullName}</h2><p className="mt-1 text-base text-slate-500">{member.membershipId}</p></div>
-                <span className="rounded-full bg-[#e6f7f8] px-4 py-2 text-base font-black uppercase text-[#007d91]">{String(member.subscription?.status || member.status).replaceAll('_', ' ')}</span>
+                <MembershipStatusBadge member={member} />
               </div>
               <div className="mt-7 grid gap-4 sm:grid-cols-2">
                 <div className="rounded-2xl bg-slate-50 p-4"><span className="text-base text-slate-500">Membership plan</span><strong className="mt-1 block">{member.plan?.name || '—'}</strong></div>
